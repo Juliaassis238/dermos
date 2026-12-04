@@ -11,6 +11,7 @@ const nav = [
 ] as const;
 const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const brandLogo = `${import.meta.env.BASE_URL}mariana-gil-logo.webp`;
+const SECRETARY_EMAIL = "moaramenezes4@gmail.com";
 
 function Top({ title, onMenu }: { title: string; onMenu: () => void }) { return <header className="topbar"><button className="mobile-menu" onClick={onMenu}><Menu size={20}/></button><div className="breadcrumb"><span>DermOS</span><i>/</i><b>{title}</b></div><div className="top-actions"><button><Search size={17}/></button><span className="mini-avatar">MG</span></div></header>; }
 function SectionTitle({ eyebrow, title, action }: { eyebrow: string; title: string; action?: string }) { return <div className="section-title"><div><p className="eyebrow">{eyebrow}</p><h2>{title}</h2></div>{action && <button className="text-action">{action} <span>→</span></button>}</div>; }
@@ -201,12 +202,14 @@ function Dashboard({ go, sessionEmail, sessionRole }: { go: (v: View) => void; s
   </>;
 }
 
-function Messages() { const [recipient,setRecipient]=useState(""); const [body,setBody]=useState(""); const [sent,setSent]=useState<string[]>([]); function submit(e:FormEvent){e.preventDefault();if(!recipient.trim()||!body.trim())return;setSent([`Mensagem preparada para ${recipient.trim()}`,...sent]);setRecipient("");setBody("");} return <><div className="page-heading"><div><p className="eyebrow">COMUNICAÇÃO · CONSULTÓRIO</p><h1>Mensagens</h1><p>Organize os próximos contatos com pacientes e equipe sem misturar conversas pessoais.</p></div><button className="primary" onClick={()=>document.getElementById("message-recipient")?.focus()}><Plus size={16}/> Nova mensagem</button></div><div className="module-grid"><section className="card module-empty"><div className="empty-mark"><MessageCircle size={24}/></div><p className="eyebrow">CAIXA DE ENTRADA</p><h2>Nenhuma conversa registrada.</h2><p>Quando a comunicação for integrada, as conversas autorizadas aparecerão aqui. Por enquanto, você pode preparar uma mensagem para testar o fluxo.</p></section><form className="card clinical-form" onSubmit={submit}><p className="eyebrow">NOVA MENSAGEM</p><h2>Preparar contato</h2><label>Paciente ou equipe<input id="message-recipient" required value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="Digite um nome ou telefone"/></label><label>Mensagem<textarea required value={body} onChange={e=>setBody(e.target.value)} placeholder="Escreva o conteúdo da mensagem"/></label><div className="modal-actions"><button className="primary"><MessageCircle size={15}/> Preparar mensagem</button></div>{sent.map((item,i)=><p className="form-message" key={`${item}-${i}`}>{item}. A integração de envio ainda precisa ser conectada.</p>)}</form></div></> }
+function Messages() { const [recipient,setRecipient]=useState(""); const [body,setBody]=useState(""); const [sent,setSent]=useState<string[]>([]); function submit(e:FormEvent){e.preventDefault();if(!recipient.trim()||!body.trim())return;setSent([`Mensagem preparada para ${recipient.trim()}`,...sent]);setRecipient("");setBody("");} return <><div className="page-heading"><div><p className="eyebrow">COMUNICAÇÃO · CONSULTÓRIO</p><h1>Mensagens</h1><p>Organize os próximos contatos com pacientes e equipe sem misturar conversas pessoais.</p></div><button className="primary" onClick={()=>document.getElementById("message-recipient")?.focus()}><Plus size={16}/> Nova mensagem</button></div><div className="module-grid"><section className="card module-empty"><div className="empty-mark"><MessageCircle size={24}/></div><p className="eyebrow">CAIXA DE ENTRADA</p><h2>Nenhuma conversa registrada.</h2><p>Quando a comunicação for integrada, as conversas autorizadas aparecerão aqui. Por enquanto, você pode preparar uma mensagem.</p></section><form className="card clinical-form" onSubmit={submit}><p className="eyebrow">NOVA MENSAGEM</p><h2>Preparar contato</h2><label>Paciente ou equipe<input id="message-recipient" required value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="Digite um nome ou telefone"/></label><label>Mensagem<textarea required value={body} onChange={e=>setBody(e.target.value)} placeholder="Escreva o conteúdo da mensagem"/></label><div className="modal-actions"><button className="primary"><MessageCircle size={15}/> Preparar mensagem</button></div>{sent.map((item,i)=><p className="form-message" key={`${item}-${i}`}>{item}. A integração de envio ainda precisa ser conectada.</p>)}</form></div></> }
 
-function Finance() { const [description,setDescription]=useState(""); const [amount,setAmount]=useState(""); const [records,setRecords]=useState<{description:string;amount:string}[]>([]); function submit(e:FormEvent){e.preventDefault();if(!description.trim()||!amount.trim())return;setRecords([{description:description.trim(),amount},...records]);setDescription("");setAmount("");} const total=records.reduce((sum,item)=>sum+Number(item.amount.replace(",",".")),0); return <><div className="page-heading"><div><p className="eyebrow">GESTÃO · CONSULTÓRIO</p><h1>Financeiro</h1><p>Registre procedimentos, pacotes e recebimentos em uma área separada do prontuário clínico.</p></div><button className="primary" onClick={()=>document.getElementById("finance-description")?.focus()}><Plus size={16}/> Novo lançamento</button></div><div className="stats"><div><span>Receita registrada</span><b>R$ {total.toFixed(2).replace(".",",")}</b><small>Somente nesta sessão de teste</small></div><div><span>Lançamentos</span><b>{records.length}</b><small>Sem dados demonstrativos</small></div><div><span>Pacotes ativos</span><b>0</b><small>Cadastre depois</small></div><div><span>Conciliação</span><b>—</b><small>Integração não configurada</small></div></div><div className="module-grid"><form className="card clinical-form" onSubmit={submit}><p className="eyebrow">NOVO LANÇAMENTO</p><h2>Adicionar movimentação</h2><label>Descrição<input id="finance-description" required value={description} onChange={e=>setDescription(e.target.value)} placeholder="Ex.: Consulta dermatológica"/></label><label>Valor<input required inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0,00"/></label><div className="modal-actions"><button className="primary"><CreditCard size={15}/> Registrar</button></div></form><section className="card module-empty"><div className="empty-mark"><CreditCard size={24}/></div><p className="eyebrow">MOVIMENTAÇÕES</p><h2>{records.length ? "Lançamentos desta sessão" : "Nenhum lançamento registrado."}</h2>{records.length ? records.map((item,i)=><div className="finance-row" key={`${item.description}-${i}`}><span>{item.description}</span><b>R$ {item.amount}</b></div>) : <p>Use o formulário para testar a área. Antes do uso real, conectaremos as movimentações ao paciente, à agenda e ao meio de pagamento.</p>}</section></div></> }
+function Finance() { const [description,setDescription]=useState(""); const [amount,setAmount]=useState(""); const [records,setRecords]=useState<{description:string;amount:string}[]>([]); function submit(e:FormEvent){e.preventDefault();if(!description.trim()||!amount.trim())return;setRecords([{description:description.trim(),amount},...records]);setDescription("");setAmount("");} const total=records.reduce((sum,item)=>sum+Number(item.amount.replace(",",".")),0); return <><div className="page-heading"><div><p className="eyebrow">GESTÃO · CONSULTÓRIO</p><h1>Financeiro</h1><p>Registre procedimentos, pacotes e recebimentos em uma área separada do prontuário clínico.</p></div><button className="primary" onClick={()=>document.getElementById("finance-description")?.focus()}><Plus size={16}/> Novo lançamento</button></div><div className="stats"><div><span>Receita registrada</span><b>R$ {total.toFixed(2).replace(".",",")}</b><small>Dados desta sessão</small></div><div><span>Lançamentos</span><b>{records.length}</b><small>Sem dados demonstrativos</small></div><div><span>Pacotes ativos</span><b>0</b><small>Cadastre depois</small></div><div><span>Conciliação</span><b>—</b><small>Integração não configurada</small></div></div><div className="module-grid"><form className="card clinical-form" onSubmit={submit}><p className="eyebrow">NOVO LANÇAMENTO</p><h2>Adicionar movimentação</h2><label>Descrição<input id="finance-description" required value={description} onChange={e=>setDescription(e.target.value)} placeholder="Ex.: Consulta dermatológica"/></label><label>Valor<input required inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0,00"/></label><div className="modal-actions"><button className="primary"><CreditCard size={15}/> Registrar</button></div></form><section className="card module-empty"><div className="empty-mark"><CreditCard size={24}/></div><p className="eyebrow">MOVIMENTAÇÕES</p><h2>{records.length ? "Lançamentos desta sessão" : "Nenhum lançamento registrado."}</h2>{records.length ? records.map((item,i)=><div className="finance-row" key={`${item.description}-${i}`}><span>{item.description}</span><b>R$ {item.amount}</b></div>) : <p>Use o formulário para registrar uma movimentação. Depois, conectaremos os lançamentos ao paciente, à agenda e ao meio de pagamento.</p>}</section></div></> }
 
 function AuthDialog({ onClose }: { onClose:()=>void }) {
+  const [mode, setMode] = useState<"login" | "secretary">("login");
   const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -215,6 +218,32 @@ function AuthDialog({ onClose }: { onClose:()=>void }) {
     event.preventDefault();
     setLoading(true);
     setMessage("");
+    if (mode === "secretary") {
+      if (email.trim().toLowerCase() !== SECRETARY_EMAIL) {
+        setMessage("O cadastro está disponível somente para o e-mail autorizado da secretária.");
+        setLoading(false);
+        return;
+      }
+      if (!fullName.trim()) {
+        setMessage("Informe seu nome completo.");
+        setLoading(false);
+        return;
+      }
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim().toLowerCase(),
+        password,
+        options: { data: { full_name: fullName.trim() } },
+      });
+      if (error) {
+        setMessage(error.message);
+        setLoading(false);
+        return;
+      }
+      setMessage(data.session ? "Acesso criado. Você já pode entrar no DermOS." : "Cadastro criado. Confirme o e-mail, se solicitado, e entre no DermOS.");
+      setMode("login");
+      setLoading(false);
+      return;
+    }
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       setMessage(error.message);
@@ -228,13 +257,15 @@ function AuthDialog({ onClose }: { onClose:()=>void }) {
     <button type="button" className="modal-close" onClick={onClose}><X size={17}/></button>
     <div className="auth-mark"><KeyRound size={20}/></div>
     <p className="eyebrow">DERMOS · ACESSO PRIVADO</p>
-    <h2>Entrar no DermOS</h2>
-    <p className="modal-sub">O acesso é liberado pela responsável da clínica. Não crie uma conta sem convite.</p>
+    <h2>{mode === "secretary" ? "Criar acesso de secretária" : "Entrar no DermOS"}</h2>
+    <p className="modal-sub">{mode === "secretary" ? "Use o e-mail autorizado e escolha sua própria senha. O prontuário ficará bloqueado para este perfil." : "O acesso é liberado pela responsável da clínica."}</p>
+    {mode === "secretary" && <label><UserRound size={14}/> Nome completo<input required value={fullName} onChange={event => setFullName(event.target.value)} /></label>}
     <label><Mail size={14}/> E-mail<input type="email" required value={email} onChange={event => setEmail(event.target.value)}/></label>
     <label><Lock size={14}/> Senha<input type="password" minLength={6} required value={password} onChange={event => setPassword(event.target.value)}/></label>
     {message && <p role="alert" className="form-message">{message}</p>}
-    <button className="primary auth-submit" disabled={loading}><LogIn size={15}/> {loading ? "Validando..." : "Entrar"}</button>
-    <p className="form-message">O cadastro público está desativado. Contas sem perfil ativo não recebem acesso aos dados do sistema.</p>
+    <button className="primary auth-submit" disabled={loading}><LogIn size={15}/> {loading ? (mode === "secretary" ? "Criando..." : "Validando...") : (mode === "secretary" ? "Criar acesso" : "Entrar")}</button>
+    <button type="button" className="text-action" onClick={() => { setMode(mode === "secretary" ? "login" : "secretary"); setMessage(""); }}>{mode === "secretary" ? "Voltar para entrar" : "Criar acesso de secretária"}</button>
+    {mode === "login" && <p className="form-message">O acesso clínico é restrito a perfis autorizados.</p>}
   </form></div>;
 }
 function ModuleShell({ patient, go, eyebrow, title, description, children, isTestMode = false }: { patient:Patient; go:(v:View)=>void; eyebrow:string; title:string; description:string; children:React.ReactNode; isTestMode?:boolean }) { return <><button className="back" onClick={()=>go("patients")}><ArrowLeft size={15}/> Voltar para pacientes</button><div className="page-heading"><div><p className="eyebrow">{eyebrow}{patient.id?` · ${patient.full_name.toUpperCase()}`:""}</p><h1>{title}</h1><p>{description}</p></div></div>{isTestMode?<div className="card empty-dashboard"><p className="eyebrow">MODO DE TESTE · SEM DADOS CLÍNICOS</p><h2>Prontuários e arquivos não são acessados nesta sessão.</h2><p>O modo de teste permite experimentar o cadastro e a exclusão de pacientes. Para abrir módulos clínicos, entre com uma conta autorizada.</p><button className="outline" onClick={()=>go("patients")}>Voltar para pacientes</button></div>:patient.id?children:<div className="card empty-dashboard"><p className="eyebrow">PACIENTE NECESSÁRIO</p><h2>Selecione um paciente para continuar.</h2><button className="outline" onClick={()=>go("patients")}>Abrir pacientes</button></div>}</> }
