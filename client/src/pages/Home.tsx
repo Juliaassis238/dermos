@@ -21,12 +21,11 @@ export default function Home() {
   const [view, setView] = useState<View>(requestedView && validViews.includes(requestedView) ? requestedView : "dashboard");
   const [sideOpen, setSideOpen] = useState(false);
   const [patient, setPatient] = useState<Patient>(emptyPatient);
-  const [testPatients, setTestPatients] = useState<Patient[]>([]);
   const [patientCount, setPatientCount] = useState(0);
   const [patientCountRefresh, setPatientCountRefresh] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
-  const [sessionRole, setSessionRole] = useState<AppRole | "test" | null>(null);
+  const [sessionRole, setSessionRole] = useState<AppRole | null>(null);
   const [sessionActive, setSessionActive] = useState(false);
   const [accessMessage, setAccessMessage] = useState("");
 
@@ -36,14 +35,6 @@ export default function Home() {
 
     const syncSession = async (session: any) => {
       const request = ++requestNumber;
-      const localTest = sessionStorage.getItem("dermos_test_mode") === "1";
-      if (localTest) {
-        setSessionActive(true);
-        setSessionEmail("modo-teste");
-        setSessionRole("test");
-        setAccessMessage("");
-        return;
-      }
       if (!session) {
         setSessionActive(false);
         setSessionEmail(null);
@@ -60,14 +51,6 @@ export default function Home() {
         .eq("id", session.user.id)
         .maybeSingle();
       if (!mounted || request !== requestNumber) return;
-
-      if (sessionStorage.getItem("dermos_test_mode") === "1") {
-        setSessionActive(true);
-        setSessionEmail("modo-teste");
-        setSessionRole("test");
-        setAccessMessage("");
-        return;
-      }
 
       if (error || !data?.active || !isAppRole(data.role)) {
         setAccessMessage(error
@@ -103,10 +86,6 @@ export default function Home() {
       setPatientCount(0);
       return;
     }
-    if (sessionRole === "test") {
-      setPatientCount(testPatients.length);
-      return;
-    }
     let current = true;
     const query = sessionRole === "reception"
       ? supabase.from("patient_directory").select("id", { count: "exact", head: true }).eq("active", true)
@@ -115,7 +94,7 @@ export default function Home() {
       if (current && !error) setPatientCount(count ?? 0);
     });
     return () => { current = false; };
-  }, [sessionActive, sessionRole, testPatients.length, patientCountRefresh]);
+  }, [sessionActive, sessionRole, patientCountRefresh]);
 
   const go = (next: View) => {
     if (!canAccessView(sessionRole, next)) {
@@ -129,32 +108,21 @@ export default function Home() {
   useEffect(() => {
     setPatient(emptyPatient);
     setView("dashboard");
-    if (sessionRole !== "test") setTestPatients([]);
   }, [sessionEmail, sessionRole]);
 
-  const enterTestMode = async () => {
-    sessionStorage.setItem("dermos_test_mode", "1");
-    setPatient(emptyPatient);
-    setView("dashboard");
-    setSessionEmail("modo-teste");
-    setSessionRole("test");
-    setSessionActive(true);
-    return null;
-  };
-
   if (!sessionActive) {
-    return <main className="dermos-pro access-page"><AccessScreen onOpen={() => setAuthOpen(true)} onTest={enterTestMode} accessMessage={accessMessage}/>{authOpen && <AuthDialog onClose={() => setAuthOpen(false)} />}</main>;
+    return <main className="dermos-pro access-page"><AccessScreen onOpen={() => setAuthOpen(true)} accessMessage={accessMessage}/>{authOpen && <AuthDialog onClose={() => setAuthOpen(false)} />}</main>;
   }
 
-  const roleForAccess = sessionRole === "test" ? "test" : sessionRole;
+  const roleForAccess = sessionRole;
   const activeView = canAccessView(roleForAccess, view) ? view : "dashboard";
   const titles: Record<View, string> = { dashboard: "Visão geral", patients: "Pacientes", record: "Prontuário", photos: "Fotos clínicas", lesions: "Mapa de lesões", prescription: "Prescrições", exams: "Exames e anexos", agenda: "Agenda", messages: "Mensagens", finance: "Financeiro" };
   const visibleNav = nav.filter(([id]) => canAccessView(roleForAccess, id as View));
-  const isTestMode = sessionRole === "test";
+  const isTestMode = false;
   const isReception = sessionRole === "reception";
 
   return <main className="dermos-pro">
-    <div className="product-bar"><span><span className="product-dot"/> DERMOS <i>prontuário dermatológico</i></span><div className="demo-switch"><span>{sessionEmail}</span><span className="safe-chip"><ShieldCheck size={13}/> {isTestMode ? "Modo de teste" : "Ambiente protegido"}</span><button className="auth-link" onClick={() => { sessionStorage.removeItem("dermos_test_mode"); setTestPatients([]); setPatientCount(0); setAccessMessage(""); void supabase.auth.signOut(); }}>Sair</button></div></div>
+    <div className="product-bar"><span><span className="product-dot"/> DERMOS <i>prontuário dermatológico</i></span><div className="demo-switch"><span>{sessionEmail}</span><span className="safe-chip"><ShieldCheck size={13}/> Ambiente protegido</span><button className="auth-link" onClick={() => { setPatientCount(0); setAccessMessage(""); void supabase.auth.signOut(); }}>Sair</button></div></div>
     <div className="app-shell">
       <aside className={`sidebar ${sideOpen ? "open" : ""}`}>
         <div className="brand"><img className="official-logo" src={brandLogo} alt="Mariana Gil"/><div><b>DermOS</b><small>gestão & prontuário</small></div><button className="close-menu" onClick={() => setSideOpen(false)}><X size={17}/></button></div>
@@ -170,8 +138,8 @@ export default function Home() {
       <section className="workspace">
         <Top title={titles[activeView]} onMenu={() => setSideOpen(true)}/>
         <div className="main-content">
-          {activeView === "dashboard" && <Dashboard go={go} sessionEmail={sessionEmail} sessionRole={sessionRole} testPatients={testPatients}/>}
-          {activeView === "patients" && <Patients go={go} setPatient={setPatient} sessionEmail={sessionEmail} sessionRole={sessionRole} testPatients={testPatients} setTestPatients={setTestPatients} selectedPatientId={patient.id} onCountChange={() => setPatientCountRefresh((version) => version + 1)}/>}
+          {activeView === "dashboard" && <Dashboard go={go} sessionEmail={sessionEmail} sessionRole={sessionRole}/>}
+          {activeView === "patients" && <Patients go={go} setPatient={setPatient} sessionEmail={sessionEmail} sessionRole={sessionRole} testPatients={[]} setTestPatients={() => {}} selectedPatientId={patient.id} onCountChange={() => setPatientCountRefresh((version) => version + 1)}/>}
           {activeView === "record" && <Record patient={patient} go={go} isTestMode={isTestMode}/>}
           {activeView === "photos" && <Photos patient={patient} go={go} isTestMode={isTestMode}/>}
           {activeView === "lesions" && <Lesions patient={patient} go={go} isTestMode={isTestMode}/>}
@@ -187,30 +155,18 @@ export default function Home() {
   </main>;
 }
 
-function AccessScreen({ onOpen, onTest, accessMessage }: { onOpen:()=>void; onTest:()=>Promise<string|null>; accessMessage:string }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function test() {
-    setBusy(true);
-    const message = await onTest();
-    if (message) setError(message);
-    setBusy(false);
-  }
+function AccessScreen({ onOpen, accessMessage }: { onOpen:()=>void; accessMessage:string }) {
   return <section className="access-shell">
     <div className="access-brand"><img className="official-logo access-logo" src={brandLogo} alt="Mariana Gil"/><span>DermOS <small>prontuário dermatológico</small></span></div>
-    <div className="access-copy"><p className="eyebrow">CIÊNCIA · ESCUTA · CUIDADO INDIVIDUALIZADO</p><h1>Um lugar seguro para cuidar de cada história.</h1><p>O DermOS organiza prontuários, imagens, prescrições e rotinas do consultório em uma experiência clínica clara, reservada e feita para dermatologia.</p><button className="primary" onClick={onOpen}><LogIn size={16}/> Entrar no ambiente clínico</button><button className="test-access" onClick={test} disabled={busy}>{busy ? "Abrindo modo de teste..." : "Entrar sem senha · modo de teste"}</button>{(accessMessage || error) && <small role="alert" className="form-message">{accessMessage || error}</small>}<small><ShieldCheck size={14}/> O modo de teste é temporário e deve ser removido antes do uso clínico.</small></div>
-    <div className="access-note"><span>01</span><b>Privacidade desde o primeiro acesso</b><p>O ambiente clínico começa vazio. O acesso sem senha é apenas para testes e não deve ser usado com dados reais.</p></div>
+    <div className="access-copy"><p className="eyebrow">CIÊNCIA · ESCUTA · CUIDADO INDIVIDUALIZADO</p><h1>Um lugar seguro para cuidar de cada história.</h1><p>O DermOS organiza prontuários, imagens, prescrições e rotinas do consultório em uma experiência clínica clara, reservada e feita para dermatologia.</p><button className="primary" onClick={onOpen}><LogIn size={16}/> Entrar no ambiente clínico</button>{accessMessage && <small role="alert" className="form-message">{accessMessage}</small>}</div>
+    <div className="access-note"><span>01</span><b>Privacidade desde o primeiro acesso</b><p>O ambiente clínico é reservado para usuários autorizados.</p></div>
   </section>;
 }
 
-function Dashboard({ go, sessionEmail, sessionRole, testPatients }: { go: (v: View) => void; sessionEmail: string | null; sessionRole: AppRole | "test" | null; testPatients: Patient[] }) {
+function Dashboard({ go, sessionEmail, sessionRole }: { go: (v: View) => void; sessionEmail: string | null; sessionRole: AppRole | null }) {
   const [stats, setStats] = useState({ patients: 0, today: 0, next: "—" });
 
   useEffect(() => {
-    if (sessionRole === "test") {
-      setStats({ patients: testPatients.length, today: 0, next: "—" });
-      return;
-    }
     let current = true;
     void (async () => {
       const reception = sessionRole === "reception";
@@ -235,12 +191,12 @@ function Dashboard({ go, sessionEmail, sessionRole, testPatients }: { go: (v: Vi
       }
     })();
     return () => { current = false; };
-  }, [sessionRole, sessionEmail, testPatients.length]);
+  }, [sessionRole, sessionEmail]);
 
   const reception = sessionRole === "reception";
   return <>
     <div className="welcome"><div><p className="eyebrow">{reception ? "ÁREA ADMINISTRATIVA · DERMOS" : "AMBIENTE CLÍNICO · DERMOS"}</p><h1>{reception ? "Rotina do consultório, em um só lugar." : "Seu consultório, com tempo para ouvir."}</h1><p>Dados atualizados conforme seu perfil e permissões.</p></div><button className="primary" onClick={() => go("patients")}><Plus size={16}/> Cadastrar paciente</button></div>
-    <div className="stats"><div><span>Consultas hoje</span><b>{stats.today}</b><small>Agendamentos para hoje</small></div><div><span>Pacientes ativos</span><b>{stats.patients}</b><small>{sessionRole === "test" ? "Somente nesta sessão de teste" : "Cadastros ativos"}</small></div><div><span>Próximo horário</span><b>{stats.next}</b><small>Agenda do consultório</small></div><div><span>{reception ? "Prontuário" : "Área clínica"}</span><b>{reception ? "Restrito" : "Ativa"}</b><small>{reception ? "Sem acesso a dados clínicos" : "Acesso conforme seu papel"}</small></div></div>
+    <div className="stats"><div><span>Consultas hoje</span><b>{stats.today}</b><small>Agendamentos para hoje</small></div><div><span>Pacientes ativos</span><b>{stats.patients}</b><small>Cadastros ativos</small></div><div><span>Próximo horário</span><b>{stats.next}</b><small>Agenda do consultório</small></div><div><span>{reception ? "Prontuário" : "Área clínica"}</span><b>{reception ? "Restrito" : "Ativa"}</b><small>{reception ? "Sem acesso a dados clínicos" : "Acesso conforme seu papel"}</small></div></div>
     <div className="empty-dashboard card"><div className="empty-mark"><Stethoscope size={25}/></div><p className="eyebrow">{reception ? "GESTÃO ADMINISTRATIVA" : "NÚCLEO CLÍNICO"}</p><h2>{reception ? "Agenda e contatos sem abrir prontuários." : "O DermOS começa pelos dados do consultório."}</h2><p>{reception ? "Consulte contatos e organize os horários. Evoluções, informações médicas e arquivos clínicos permanecem bloqueados neste perfil." : "Cadastre uma pessoa para abrir sua ficha, registrar evoluções em ordem cronológica e vincular retornos à agenda."}</p><button className="outline" onClick={() => go(reception ? "agenda" : "patients")}>{reception ? "Abrir agenda" : "Abrir pacientes"} <span>→</span></button></div>
   </>;
 }
@@ -259,7 +215,6 @@ function AuthDialog({ onClose }: { onClose:()=>void }) {
     event.preventDefault();
     setLoading(true);
     setMessage("");
-    sessionStorage.removeItem("dermos_test_mode");
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       setMessage(error.message);
