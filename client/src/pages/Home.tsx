@@ -632,6 +632,16 @@ function Dashboard({
         >
           {reception ? "Abrir agenda" : "Abrir pacientes"} <span>→</span>
         </button>
+        {reception && (
+          <a
+            className="primary"
+            href="https://www.clinovi.afortioriit.com.br/Sistemas/?cp_esta=Clinovi"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Abrir agendamento Clinovi <span>↗</span>
+          </a>
+        )}
       </div>
     </>
   );
