@@ -83,7 +83,7 @@ export async function onRequestOptions({ request }) {
 
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
-  const groqApiKey = env?.["GROQ-API-KEY"] || env?.GROQ_API_KEY || "";
+  const groqApiKey = env?.["GROQ-API-KEY"] || "";
   if (!ALLOWED_ORIGIN.test(origin))
     return json({ error: "Origem não autorizada." }, 403);
   if (request.headers.get("X-Audio-Consent") !== "granted")

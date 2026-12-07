@@ -101,9 +101,7 @@ describe("Pages Function /api/transcribe", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["GROQ-API-KEY", "GROQ_API_KEY"])(
-    "envia arquivo sintético maior que 4 MiB à Groq usando %s e exige JSON estruturado",
-    async bindingName => {
+  it("envia arquivo sintético maior que 4 MiB à Groq usando GROQ-API-KEY e exige JSON estruturado", async () => {
     const consentPayloads = [];
     const transcriptionCalls = [];
     const organizationCalls = [];
@@ -149,7 +147,7 @@ describe("Pages Function /api/transcribe", () => {
 
     const response = await onRequestPost({
       request: makeRequest(makeForm(4 * 1024 * 1024 + 1024)),
-      env: { [bindingName]: "synthetic-key" },
+      env: { "GROQ-API-KEY": "synthetic-key" },
     });
     const result = await response.json();
 
@@ -172,8 +170,7 @@ describe("Pages Function /api/transcribe", () => {
     expect(organizationCalls[0].response_format.json_schema.schema.required).toContain(
       "habitos_e_rotina"
     );
-    }
-  );
+  });
 
   it("informa que a chave Groq é necessária para arquivo grande, sem chamar modelos", async () => {
     const fetchMock = mockIdentity("doctor");
