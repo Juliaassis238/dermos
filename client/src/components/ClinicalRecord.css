@@ -1,0 +1,294 @@
+.clinical-record {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.record-alerts {
+  font-size: 12px;
+  color: #8a574b !important;
+}
+.record-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 15px;
+  align-items: start;
+}
+.record-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.audio-consult {
+  padding: 17px;
+  border: 1px solid #eadfd8;
+  background: linear-gradient(140deg, #fff, #fcf7f4);
+}
+.audio-consult h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 8px;
+  font-size: 16px;
+  color: #443630;
+}
+.audio-consult h2 svg {
+  color: #a75546;
+}
+.audio-consult p {
+  font-size: 12px;
+  color: #746760;
+  line-height: 1.55;
+}
+.audio-consent {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  color: #514641;
+  line-height: 1.45;
+}
+.audio-consent input,
+.ai-review-check input {
+  margin-top: 2px;
+  accent-color: #a75546;
+}
+.audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.audio-controls .primary,
+.recording-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.audio-controls span {
+  font-size: 11px;
+  color: #857972;
+}
+.recording-button {
+  border: 0;
+  background: #ad322b;
+  color: #fff;
+  border-radius: 9px;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+.audio-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: #8a574b;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.audio-note svg {
+  flex: none;
+}
+.record-layout .clinical-form {
+  padding: 18px;
+}
+.record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.record-header h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  color: #443630;
+}
+.save-indicator {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #6e766c;
+  white-space: nowrap;
+}
+.save-indicator i {
+  width: 8px;
+  height: 8px;
+  background: #64a375;
+  border-radius: 50%;
+}
+.save-indicator i.busy {
+  background: #da9e39;
+  animation: pulse-save 1s infinite;
+}
+@keyframes pulse-save {
+  50% {
+    opacity: 0.35;
+  }
+}
+.record-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.record-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #625651;
+}
+.record-fields input,
+.record-fields textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #e9dfdb;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fff;
+  color: #382e2a;
+  font: inherit;
+}
+.record-fields textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+.record-fields label:first-child,
+.record-fields label:nth-child(2),
+.record-fields label:nth-child(3),
+.record-fields label:nth-child(4),
+.record-fields label:nth-child(5),
+.record-fields label:nth-child(6),
+.record-fields label:nth-child(7),
+.record-fields label:last-child {
+  grid-column: 1/-1;
+}
+.ai-review-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0;
+  padding: 11px;
+  background: #fff6e8;
+  border: 1px solid #f1dfbd;
+  border-radius: 8px;
+  color: #624c29;
+  font-size: 12px;
+}
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.record-actions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.record-history {
+  position: sticky;
+  top: 12px;
+  padding: 16px;
+}
+.history-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #f0e7e3;
+  padding-bottom: 10px;
+}
+.history-title h2 {
+  font-size: 15px;
+  margin: 0;
+  color: #443630;
+}
+.history-title svg {
+  color: #a75546;
+}
+.history-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+  padding: 11px 7px;
+  border: 0;
+  border-bottom: 1px solid #f1ebe8;
+  background: transparent;
+  color: #4d413c;
+  cursor: pointer;
+}
+.history-item time,
+.history-item span {
+  font-size: 10px;
+  color: #857a74;
+}
+.history-item b {
+  font-size: 12px;
+}
+.history-item.active {
+  background: #fff7f3;
+  border-left: 3px solid #a75546;
+  padding-left: 10px;
+}
+.transcript-preview {
+  padding: 12px 15px;
+  border: 1px solid #eadfd8;
+  background: #fff;
+  border-radius: 10px;
+}
+.transcript-preview summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6a5048;
+}
+.transcript-preview p {
+  font-size: 12px;
+  color: #625752;
+  white-space: pre-wrap;
+  max-height: 250px;
+  overflow: auto;
+}
+@media (max-width: 980px) {
+  .record-layout {
+    grid-template-columns: 1fr;
+  }
+  .record-history {
+    position: static;
+    max-height: 320px;
+    overflow: auto;
+  }
+}
+@media (max-width: 600px) {
+  .record-fields {
+    grid-template-columns: 1fr;
+  }
+  .record-fields label {
+    grid-column: 1/-1;
+  }
+  .record-header {
+    flex-direction: column;
+  }
+  .save-indicator {
+    white-space: normal;
+  }
+  .audio-controls {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .record-actions {
+    flex-direction: column;
+  }
+  .record-actions button {
+    justify-content: center;
+    width: 100%;
+  }
+}
