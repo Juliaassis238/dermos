@@ -633,6 +633,8 @@ export function ClinicalRecord({
   );
 }
 
+const MAX_RECORDING_BYTES = 24_000_000;
+
 function AudioConsultation({
   patientId,
   onImport,
@@ -644,10 +646,13 @@ function AudioConsultation({
   const [recording, setRecording] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [seconds, setSeconds] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const recordedBytes = useRef(0);
+  const sizeLimitReached = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const disposed = useRef(false);
   const requestController = useRef<AbortController | null>(null);
@@ -663,10 +668,11 @@ function AudioConsultation({
         recorder.current.stop();
       }
       chunks.current = [];
+      recordedBytes.current = 0;
       stream.current?.getTracks().forEach(track => track.stop());
     };
   }, []);
-  async function transcribe(blob: Blob) {
+  async function transcribe(blob: Blob, reachedSizeLimit = false) {
     if (!consent || disposed.current) {
       setError(
         "Confirme novamente o consentimento da paciente antes de enviar."
@@ -675,6 +681,10 @@ function AudioConsultation({
     }
     setProcessing(true);
     setError("");
+    if (reachedSizeLimit)
+      setWarning(
+        "O limite de tamanho da API foi atingido; o trecho capturado será transcrito."
+      );
     try {
       const { data, error: sessionError } = await supabase.auth.getSession();
       const token = data.session?.access_token;
@@ -721,6 +731,7 @@ function AudioConsultation({
       return;
     }
     setError("");
+    setWarning("");
     if (
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
@@ -744,54 +755,40 @@ function AudioConsultation({
         "audio/mp4",
         "audio/webm",
       ].find(t => MediaRecorder.isTypeSupported(t));
-      recorder.current = preferred
-        ? new MediaRecorder(stream.current, { mimeType: preferred })
-        : new MediaRecorder(stream.current);
+      const recorderOptions: MediaRecorderOptions = {
+        audioBitsPerSecond: 64_000,
+      };
+      if (preferred) recorderOptions.mimeType = preferred;
+      recorder.current = new MediaRecorder(stream.current, recorderOptions);
       chunks.current = [];
+      recordedBytes.current = 0;
+      sizeLimitReached.current = false;
       recorder.current.ondataavailable = e => {
         if (!e.data.size) return;
-        chunks.current.push(e.data);
-        const totalSize = chunks.current.reduce(
-          (sum, chunk) => sum + chunk.size,
-          0
-        );
-        if (
-          totalSize > 4 * 1024 * 1024 &&
-          recorder.current?.state === "recording"
-        ) {
-          chunks.current = [];
-          setError(
-            "A gravação ultrapassou o limite de 4 MiB e foi descartada."
+        if (recordedBytes.current + e.data.size > MAX_RECORDING_BYTES) {
+          sizeLimitReached.current = true;
+          setWarning(
+            "Limite de tamanho da API atingido. O trecho já capturado será transcrito."
           );
           setRecording(false);
-          recorder.current.stop();
-          stream.current?.getTracks().forEach(track => track.stop());
-          stream.current = null;
           if (timer.current) window.clearInterval(timer.current);
+          if (recorder.current?.state === "recording") recorder.current.stop();
+          return;
         }
+        chunks.current.push(e.data);
+        recordedBytes.current += e.data.size;
       };
       recorder.current.onstop = () => {
         const blob = new Blob(chunks.current, {
           type: recorder.current?.mimeType || "audio/webm",
         });
-        if (blob.size) void transcribe(blob);
+        chunks.current = [];
+        if (blob.size) void transcribe(blob, sizeLimitReached.current);
       };
       recorder.current.start(1000);
       setRecording(true);
       setSeconds(0);
-      timer.current = window.setInterval(
-        () =>
-          setSeconds(s => {
-            if (s >= 119) {
-              recorder.current?.stop();
-              setRecording(false);
-              if (timer.current) window.clearInterval(timer.current);
-              return 120;
-            }
-            return s + 1;
-          }),
-        1000
-      );
+      timer.current = window.setInterval(() => setSeconds(s => s + 1), 1000);
     } catch (e) {
       setError(
         e instanceof Error
@@ -814,9 +811,9 @@ function AudioConsultation({
           <Sparkles size={18} /> Ouvir e organizar a consulta
         </h2>
         <p>
-          O áudio é enviado em tempo real ao Cloudflare Workers AI, não é salvo
-          no prontuário nem em arquivos. A transcrição e a nota são temporárias
-          até você importar e salvar o rascunho.
+          O áudio é enviado ao provedor de IA configurado para transcrição e
+          organização. O DermOS não salva o áudio em arquivos; a transcrição e a
+          nota ficam como rascunho até a revisão e importação pela médica.
         </p>
       </div>
       <label className="audio-consent">
@@ -827,7 +824,8 @@ function AudioConsultation({
           onChange={e => setConsent(e.target.checked)}
         />{" "}
         Confirmo que a paciente foi informada e autorizou a gravação e o
-        processamento do áudio para preparar o rascunho clínico.
+        processamento do áudio pelo serviço de IA para preparar um rascunho
+        clínico.
       </label>
       <div className="audio-controls">
         {!recording ? (
@@ -845,11 +843,16 @@ function AudioConsultation({
             {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
           </button>
         )}
-        <span>Limite 2 min · revisão médica obrigatória</span>
+        <span>Sem limite fixo de tempo · máximo de arquivo 24 MB</span>
       </div>
       {error && (
         <p role="alert" className="form-message">
           {error}
+        </p>
+      )}
+      {warning && (
+        <p role="status" className="form-message">
+          {warning}
         </p>
       )}
       {processing && (
