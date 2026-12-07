@@ -1005,8 +1005,11 @@ function ModuleShell({
 }) {
   return (
     <>
-      <button className="back" onClick={() => go("patients")}>
-        <ArrowLeft size={15} /> Voltar para pacientes
+      <button
+        className="back"
+        onClick={() => go(patient.id ? "record" : "patients")}
+      >
+        <ArrowLeft size={15} /> {patient.id ? "Voltar para consulta" : "Voltar para pacientes"}
       </button>
       <div className="page-heading">
         <div>
