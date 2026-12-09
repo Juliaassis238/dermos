@@ -271,6 +271,39 @@
   color: #443630;
   font-size: 12px;
 }
+.audio-decision h3 {
+  margin: 16px 0 6px;
+  color: #6a5048;
+  font-size: 13px;
+}
+.transcript-text {
+  margin: 0;
+  padding: 10px;
+  border-radius: 7px;
+  background: #faf7f4;
+  line-height: 1.55;
+}
+.ai-draft-preview {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+.ai-draft-preview div {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #f1ebe8;
+}
+.ai-draft-preview b {
+  color: #6a5048;
+  font-size: 11px;
+}
+.ai-draft-preview span {
+  color: #625752;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
 .history-audio {
   width: calc(100% - 14px);
   margin: 4px 7px 8px;

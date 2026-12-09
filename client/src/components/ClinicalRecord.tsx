@@ -1035,7 +1035,32 @@ function AudioConsultation({
       )}
       {pendingAudio && !processing && (
         <div className="transcript-preview audio-decision">
-          <strong>Transcrição pronta. O que deseja fazer com o áudio?</strong>
+          <strong>Transcrição concluída e organizada pela IA</strong>
+          <h3>O que foi falado</h3>
+          <p className="transcript-text">{pendingAudio.result.transcript}</p>
+          <h3>Consulta organizada pela IA</h3>
+          <div className="ai-draft-preview">
+            {Object.entries(pendingAudio.result.draft).map(([key, value]) => (
+              <div key={key}>
+                <b>{
+                  {
+                    queixa_principal: "Queixa principal",
+                    historia: "História / anamnese",
+                    habitos_e_rotina: "Hábitos e rotina",
+                    exame_dermatologico: "Exame dermatológico",
+                    dermatoscopia: "Dermatoscopia",
+                    hipoteses_mencionadas: "Hipóteses mencionadas",
+                    conduta_mencionada: "Conduta mencionada",
+                    medicamentos_mencionados: "Medicamentos mencionados",
+                    alergias_mencionadas: "Alergias mencionadas",
+                    revisao_medica: "Revisão médica",
+                  }[key] || key
+                }</b>
+                <span>{value || "Não mencionado no áudio."}</span>
+              </div>
+            ))}
+          </div>
+          <strong>O que deseja fazer com o áudio?</strong>
           <audio controls preload="metadata" src={pendingAudio.url} />
           <div className="record-actions">
             <button
@@ -1069,7 +1094,7 @@ function AudioConsultation({
                 await onImport(result, patientId);
               }}
             >
-              Importar sem salvar áudio
+              Importar transcrição e excluir áudio
             </button>
             <button
               className="outline"
