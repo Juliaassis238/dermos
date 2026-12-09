@@ -32,6 +32,7 @@ type AiResult = {
   transcript: string;
   draft: Record<string, string>;
   must_review: true;
+  audio_attachment_id?: string;
 };
 const blank = (patient: Patient): Note => ({
   chief_complaint: "",
@@ -70,10 +71,14 @@ export function ClinicalRecord({
   const formRef = useRef(form);
   const encounterId = useRef<string | null>(null);
   const parentEncounterId = useRef<string | null>(null);
+  const audioAttachmentId = useRef<string | null>(null);
   const activePatientId = useRef(patient.id);
   const dirty = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const [items, setItems] = useState<any[]>([]);
+  const [audioByEncounter, setAudioByEncounter] = useState<
+    Record<string, { id: string; url: string; name: string }>
+  >({});
   const [message, setMessage] = useState("");
   const [saveState, setSaveState] = useState("Sem alterações pendentes");
   const [saving, setSaving] = useState(false);
@@ -93,7 +98,10 @@ export function ClinicalRecord({
     }
   }
   async function loadHistory() {
-    if (!patient.id || patient.id.startsWith("test-")) return;
+    if (!patient.id || patient.id.startsWith("test-")) {
+      setAudioByEncounter({});
+      return;
+    }
     const { data, error } = await supabase
       .from("encounters")
       .select(
@@ -102,14 +110,50 @@ export function ClinicalRecord({
       .eq("patient_id", patient.id)
       .order("created_at", { ascending: false })
       .limit(100);
-    if (error)
+    if (error) {
       setMessage(`Não foi possível carregar o histórico: ${error.message}`);
-    else setItems(data || []);
+      return;
+    }
+    setItems(data || []);
+    const { data: attachments } = await supabase
+      .from("attachments")
+      .select("id,encounter_id,storage_path,display_name")
+      .eq("patient_id", patient.id)
+      .eq("kind", "consultation_audio")
+      .not("encounter_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    const entries = await Promise.all(
+      (attachments || []).map(async attachment => {
+        const signed = await supabase.storage
+          .from("clinical-files")
+          .createSignedUrl(attachment.storage_path, 60 * 60);
+        return signed.data?.signedUrl && attachment.encounter_id
+          ? [
+              attachment.encounter_id,
+              {
+                id: attachment.id,
+                url: signed.data.signedUrl,
+                name: attachment.display_name,
+              },
+            ]
+          : null;
+      })
+    );
+    setAudioByEncounter(
+      Object.fromEntries(
+        entries.filter(Boolean) as [
+          string,
+          { id: string; url: string; name: string },
+        ][]
+      )
+    );
   }
   useEffect(() => {
     activePatientId.current = patient.id;
     encounterId.current = null;
     parentEncounterId.current = null;
+    audioAttachmentId.current = null;
     dirty.current = false;
     setSelected(null);
     setSelectedStatus(null);
@@ -129,6 +173,7 @@ export function ClinicalRecord({
     const targetEncounterId = encounterId.current;
     const targetParentId = parentEncounterId.current;
     const targetAiSource = aiSource;
+    const targetAudioAttachmentId = audioAttachmentId.current;
     if (!patient.id || patient.id.startsWith("test-")) {
       setSaveState("Rascunho apenas nesta sessão; nenhum dado foi enviado.");
       return;
@@ -172,6 +217,17 @@ export function ClinicalRecord({
       setMessage(`Salvamento não concluído: ${result.error.message}`);
       return;
     }
+    if (targetAudioAttachmentId && result.data?.id) {
+      const { error: audioLinkError } = await supabase
+        .from("attachments")
+        .update({ encounter_id: result.data.id })
+        .eq("id", targetAudioAttachmentId)
+        .eq("patient_id", targetPatientId);
+      if (audioLinkError)
+        setMessage(
+          `Evolução salva, mas não foi possível vinculá-la ao áudio: ${audioLinkError.message}`
+        );
+    }
     dirty.current = false;
     setSaveState(
       `Rascunho salvo às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
@@ -199,6 +255,7 @@ export function ClinicalRecord({
     }
     encounterId.current = item.id;
     parentEncounterId.current = item.parent_encounter_id || null;
+    audioAttachmentId.current = audioByEncounter[item.id]?.id || null;
     setSelected(item.id);
     setSelectedStatus(item.status);
     dirty.current = false;
@@ -238,6 +295,7 @@ export function ClinicalRecord({
     }
     encounterId.current = null;
     parentEncounterId.current = null;
+    audioAttachmentId.current = null;
     setSelected(null);
     setSelectedStatus(null);
     dirty.current = false;
@@ -252,6 +310,7 @@ export function ClinicalRecord({
     if (!selected) return;
     parentEncounterId.current = selected;
     encounterId.current = null;
+    audioAttachmentId.current = null;
     setSelected(null);
     setSelectedStatus(null);
     dirty.current = false;
@@ -264,6 +323,82 @@ export function ClinicalRecord({
       "A evolução original assinada será preservada. Este adendo será salvo e assinado separadamente."
     );
   }
+  async function saveAudio(blob: Blob, sourcePatientId: string) {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user)
+      throw new Error("Sessão expirada. Entre novamente.");
+    const extension = blob.type.includes("mp4")
+      ? "m4a"
+      : blob.type.includes("ogg")
+        ? "ogg"
+        : "webm";
+    const path = `${userData.user.id}/${sourcePatientId}/consultation-${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await supabase.storage
+      .from("clinical-files")
+      .upload(path, blob, {
+        contentType: blob.type || "audio/webm",
+        upsert: false,
+      });
+    if (uploadError)
+      throw new Error(`Não foi possível salvar o áudio privado: ${uploadError.message}`);
+    const { data: attachment, error: attachmentError } = await supabase
+      .from("attachments")
+      .insert({
+        patient_id: sourcePatientId,
+        uploaded_by: userData.user.id,
+        kind: "consultation_audio",
+        storage_path: path,
+        display_name: `Áudio da consulta · ${new Date().toLocaleString("pt-BR")}`,
+        mime_type: blob.type || "audio/webm",
+        size_bytes: blob.size,
+      })
+      .select("id")
+      .single();
+    if (attachmentError) {
+      await supabase.storage.from("clinical-files").remove([path]);
+      throw new Error(
+        `Não foi possível registrar o áudio privado: ${attachmentError.message}`
+      );
+    }
+    return attachment.id as string;
+  }
+
+  async function deleteAudio(encounterIdToDelete: string) {
+    const audio = audioByEncounter[encounterIdToDelete];
+    if (!audio || !window.confirm("Excluir definitivamente o áudio privado desta consulta?")) return;
+    const { data: attachment, error: findError } = await supabase
+      .from("attachments")
+      .select("storage_path")
+      .eq("id", audio.id)
+      .single();
+    if (findError || !attachment) {
+      setMessage(`Não foi possível localizar o áudio: ${findError?.message || "anexo inexistente"}`);
+      return;
+    }
+    const { error: storageError } = await supabase.storage
+      .from("clinical-files")
+      .remove([attachment.storage_path]);
+    if (storageError) {
+      setMessage(`Não foi possível excluir o arquivo privado: ${storageError.message}`);
+      return;
+    }
+    const { error: deleteError } = await supabase
+      .from("attachments")
+      .delete()
+      .eq("id", audio.id);
+    if (deleteError) {
+      setMessage(`Arquivo apagado, mas o registro não foi removido: ${deleteError.message}`);
+      return;
+    }
+    setAudioByEncounter(current => {
+      const next = { ...current };
+      delete next[encounterIdToDelete];
+      return next;
+    });
+    if (audioAttachmentId.current === audio.id) audioAttachmentId.current = null;
+    setMessage("Áudio privado excluído.");
+  }
+
   async function importAi(result: AiResult, sourcePatientId: string) {
     if (sourcePatientId !== activePatientId.current) return;
     if (timer.current) window.clearTimeout(timer.current);
@@ -284,6 +419,7 @@ export function ClinicalRecord({
     current.assessment = d.hipoteses_mencionadas || "";
     current.plan = d.conduta_mencionada || "";
     setAiTranscript(result.transcript);
+    audioAttachmentId.current = result.audio_attachment_id || null;
     setAiSource(true);
     setAiReviewed(false);
     setSelected(null);
@@ -292,7 +428,7 @@ export function ClinicalRecord({
     parentEncounterId.current = null;
     setNote(current, true);
     setMessage(
-      "Rascunho estruturado pela IA. Revise cada campo e confirme que revisou antes de assinar. A transcrição não foi salva separadamente."
+      "Rascunho estruturado pela IA. Revise cada campo e confirme que revisou antes de assinar. Escolha abaixo se deseja manter o áudio privado."
     );
   }
   async function signNote() {
@@ -388,7 +524,14 @@ export function ClinicalRecord({
               key={patient.id}
               patientId={patient.id}
               onImport={importAi}
+              onSaveAudio={saveAudio}
             />
+          )}
+          {selected && audioByEncounter[selected] && (
+            <div className="transcript-preview">
+              <strong>Áudio privado da consulta</strong>
+              <audio controls preload="metadata" src={audioByEncounter[selected].url} />
+            </div>
           )}
           {aiTranscript && (
             <details className="transcript-preview">
@@ -607,20 +750,38 @@ export function ClinicalRecord({
             <ClipboardList size={20} />
           </div>
           {items.map(item => (
-            <button
-              type="button"
-              className={`history-item ${selected === item.id ? "active" : ""}`}
-              key={item.id}
-              onClick={() => void openNote(item)}
-            >
-              <time>{stamp(item.created_at)}</time>
-              <b>{item.chief_complaint || "Evolução sem queixa descrita"}</b>
-              <span>
-                {item.status === "signed" ? "Assinada" : "Rascunho"}
-                {item.parent_encounter_id ? " · Adendo" : ""}
-                {item.ai_draft_source ? " · IA revisada" : ""}
-              </span>
-            </button>
+            <div key={item.id}>
+              <button
+                type="button"
+                className={`history-item ${selected === item.id ? "active" : ""}`}
+                onClick={() => void openNote(item)}
+              >
+                <time>{stamp(item.created_at)}</time>
+                <b>{item.chief_complaint || "Evolução sem queixa descrita"}</b>
+                <span>
+                  {item.status === "signed" ? "Assinada" : "Rascunho"}
+                  {item.parent_encounter_id ? " · Adendo" : ""}
+                  {item.ai_draft_source ? " · IA revisada" : ""}
+                  {audioByEncounter[item.id] ? " · Áudio privado" : ""}
+                </span>
+              </button>
+              {audioByEncounter[item.id] && (
+                <>
+                  <audio
+                    className="history-audio"
+                    controls
+                    preload="none"
+                    src={audioByEncounter[item.id].url}
+                    aria-label={`Áudio da evolução de ${stamp(item.created_at)}`}
+                  />
+                  {canUseAI && (
+                    <button className="outline" type="button" onClick={() => void deleteAudio(item.id)}>
+                      Excluir áudio privado
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           ))}
           {!items.length && (
             <p className="module-empty">
@@ -638,9 +799,11 @@ const MAX_RECORDING_BYTES = 24_000_000;
 function AudioConsultation({
   patientId,
   onImport,
+  onSaveAudio,
 }: {
   patientId: string;
   onImport: (result: AiResult, patientId: string) => Promise<void> | void;
+  onSaveAudio: (blob: Blob, patientId: string) => Promise<string>;
 }) {
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -656,6 +819,11 @@ function AudioConsultation({
   const timer = useRef<number | undefined>(undefined);
   const disposed = useRef(false);
   const requestController = useRef<AbortController | null>(null);
+  const [pendingAudio, setPendingAudio] = useState<{
+    blob: Blob;
+    result: AiResult;
+    url: string;
+  } | null>(null);
   useEffect(() => {
     disposed.current = false;
     return () => {
@@ -712,7 +880,14 @@ function AudioConsultation({
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "A transcrição falhou.");
-      if (!disposed.current) await onImport(result as AiResult, patientId);
+      if (!disposed.current) {
+        const typedResult = result as AiResult;
+        setPendingAudio({
+          blob,
+          result: typedResult,
+          url: URL.createObjectURL(blob),
+        });
+      }
     } catch (e) {
       if (!disposed.current)
         setError(
@@ -811,9 +986,9 @@ function AudioConsultation({
           <Sparkles size={18} /> Ouvir e organizar a consulta
         </h2>
         <p>
-          O áudio é enviado ao provedor de IA configurado para transcrição e
-          organização. O DermOS não salva o áudio em arquivos; a transcrição e a
-          nota ficam como rascunho até a revisão e importação pela médica.
+          O áudio é enviado ao provedor de IA para transcrição e organização.
+          Depois, você decide se deseja manter uma cópia privada para ouvir junto
+          da evolução, importar sem armazenar ou descartar a gravação.
         </p>
       </div>
       <label className="audio-consent">
@@ -856,9 +1031,57 @@ function AudioConsultation({
         </p>
       )}
       {processing && (
-        <p className="module-muted">
-          Transcrevendo e organizando. Aguarde; a gravação não será armazenada.
-        </p>
+        <p className="module-muted">Transcrevendo e organizando. Aguarde.</p>
+      )}
+      {pendingAudio && !processing && (
+        <div className="transcript-preview audio-decision">
+          <strong>Transcrição pronta. O que deseja fazer com o áudio?</strong>
+          <audio controls preload="metadata" src={pendingAudio.url} />
+          <div className="record-actions">
+            <button
+              className="primary"
+              onClick={async () => {
+                try {
+                  const id = await onSaveAudio(pendingAudio.blob, patientId);
+                  URL.revokeObjectURL(pendingAudio.url);
+                  setPendingAudio(null);
+                  await onImport(
+                    { ...pendingAudio.result, audio_attachment_id: id },
+                    patientId
+                  );
+                } catch (e) {
+                  setError(
+                    e instanceof Error
+                      ? e.message
+                      : "Não foi possível salvar o áudio privado."
+                  );
+                }
+              }}
+            >
+              Salvar áudio privado e importar
+            </button>
+            <button
+              className="outline"
+              onClick={async () => {
+                URL.revokeObjectURL(pendingAudio.url);
+                const result = pendingAudio.result;
+                setPendingAudio(null);
+                await onImport(result, patientId);
+              }}
+            >
+              Importar sem salvar áudio
+            </button>
+            <button
+              className="outline"
+              onClick={() => {
+                URL.revokeObjectURL(pendingAudio.url);
+                setPendingAudio(null);
+              }}
+            >
+              Descartar áudio
+            </button>
+          </div>
+        </div>
       )}
       <small className="audio-note">
         <AlertTriangle size={13} /> Não registre conteúdo antes do

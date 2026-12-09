@@ -8,7 +8,7 @@ create type public.app_role as enum ('owner', 'doctor', 'assistant', 'reception'
 create type public.encounter_status as enum ('draft', 'signed', 'cancelled');
 create type public.appointment_status as enum ('scheduled', 'confirmed', 'waiting', 'completed', 'cancelled', 'no_show');
 create type public.lesion_status as enum ('active', 'monitoring', 'resolved');
-create type public.attachment_kind as enum ('exam', 'clinical_photo', 'consent', 'other');
+create type public.attachment_kind as enum ('exam', 'clinical_photo', 'consent', 'consultation_audio', 'other');
 
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -186,7 +186,7 @@ grant select, insert on table public.encounters to authenticated;
 revoke all on table public.lesions from anon, authenticated;
 grant select, insert on table public.lesions to authenticated;
 revoke all on table public.attachments from anon, authenticated;
-grant select, insert on table public.attachments to authenticated;
+grant select, insert, update, delete on table public.attachments to authenticated;
 revoke all on table public.prescriptions from anon, authenticated;
 grant select, insert on table public.prescriptions to authenticated;
 revoke all on table public.prescription_items from anon, authenticated;
@@ -239,6 +239,14 @@ create policy attachments_read on public.attachments for select to authenticated
 create policy attachments_insert on public.attachments for insert to authenticated with check (
   (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role, 'assistant'::public.app_role)
 );
+create policy attachments_update on public.attachments for update to authenticated using (
+  (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role)
+) with check (
+  (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role)
+);
+create policy attachments_delete on public.attachments for delete to authenticated using (
+  (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role)
+);
 create policy prescriptions_read on public.prescriptions for select to authenticated using (
   (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role, 'assistant'::public.app_role)
 );
@@ -262,6 +270,11 @@ create policy clinical_files_select on storage.objects for select to authenticat
 create policy clinical_files_insert on storage.objects for insert to authenticated with check (
   bucket_id = 'clinical-files'
   and (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role, 'assistant'::public.app_role)
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+create policy clinical_files_delete on storage.objects for delete to authenticated using (
+  bucket_id = 'clinical-files'
+  and (select public.current_role()) in ('owner'::public.app_role, 'doctor'::public.app_role)
   and (storage.foldername(name))[1] = (select auth.uid())::text
 );
 

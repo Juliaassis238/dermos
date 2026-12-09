@@ -257,6 +257,24 @@
   max-height: 250px;
   overflow: auto;
 }
+.transcript-preview audio,
+.history-audio {
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+}
+.audio-decision {
+  margin-top: 12px;
+}
+.audio-decision strong {
+  display: block;
+  color: #443630;
+  font-size: 12px;
+}
+.history-audio {
+  width: calc(100% - 14px);
+  margin: 4px 7px 8px;
+}
 @media (max-width: 980px) {
   .record-layout {
     grid-template-columns: 1fr;
