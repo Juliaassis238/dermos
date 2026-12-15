@@ -35,6 +35,12 @@ import { supabase } from "@/lib/supabase";
 import { Patients } from "@/components/Patients";
 import { ClinicalModules } from "@/components/ClinicalModules";
 import { ClinicalRecord } from "@/components/ClinicalRecord";
+import {
+  PrescriptionPrint,
+  type PrescriptionItem,
+  type PrescriptionType,
+} from "@/components/PrescriptionPrint";
+import "@/components/PrescriptionEditor.css";
 import { emptyPatient, patientView, type Patient } from "@/lib/patients";
 import { canAccessView, isAppRole, type AppRole } from "@/lib/access";
 
@@ -1504,20 +1510,43 @@ function Prescription({
   go: (v: View) => void;
   isTestMode: boolean;
 }) {
-  const [form, setForm] = useState({
-    medication: "",
-    concentration: "",
-    pharmaceutical_form: "",
-    dosage: "",
-    duration: "",
-    instructions: "",
-  });
+  const [prescriptionType, setPrescriptionType] =
+    useState<PrescriptionType>("simple");
+  const [items, setItems] = useState<PrescriptionItem[]>([
+    emptyPrescriptionItem(),
+  ]);
+  const [patientAddress, setPatientAddress] = useState("");
+  const [patientDocument, setPatientDocument] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("");
+
+  function updateItem<K extends keyof PrescriptionItem>(
+    index: number,
+    field: K,
+    value: string
+  ) {
+    setItems(current =>
+      current.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item
+      )
+    );
+  }
+
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (isSaving) return;
     if (isTestMode || patient.id.startsWith("test-")) {
       setMessage(
         "A prescrição não foi enviada: este paciente está apenas no modo de teste."
+      );
+      return;
+    }
+    if (
+      prescriptionType === "special_control" &&
+      (!patientAddress.trim() || !patientDocument.trim())
+    ) {
+      setMessage(
+        "Para a Receita de Controle Especial, informe o endereço e o CPF/passaporte do paciente."
       );
       return;
     }
@@ -1526,102 +1555,279 @@ function Prescription({
       setMessage("Sessão expirada. Entre novamente para salvar o rascunho.");
       return;
     }
-    const { data: p, error } = await supabase
-      .from("prescriptions")
-      .insert({
-        patient_id: patient.id,
-        professional_id: u.user.id,
-        status: "draft",
-        prescription_type: "simple",
-      })
-      .select("id")
-      .single();
-    if (error || !p) {
-      setMessage(error?.message || "Não foi possível salvar.");
-      return;
+
+    setIsSaving(true);
+    setMessage("");
+    try {
+      const { data: p, error } = await supabase
+        .from("prescriptions")
+        .insert({
+          patient_id: patient.id,
+          professional_id: u.user.id,
+          status: "draft",
+          prescription_type: prescriptionType,
+          is_controlled: prescriptionType === "special_control",
+          patient_address_snapshot:
+            prescriptionType === "special_control"
+              ? patientAddress.trim()
+              : null,
+          patient_document_snapshot:
+            prescriptionType === "special_control"
+              ? patientDocument.trim()
+              : null,
+        })
+        .select("id")
+        .single();
+      if (error || !p) {
+        setMessage(error?.message || "Não foi possível salvar a prescrição.");
+        return;
+      }
+
+      const { error: itemError } = await supabase
+        .from("prescription_items")
+        .insert(
+          items.map((item, index) => ({
+            prescription_id: p.id,
+            medication: item.medication.trim(),
+            concentration: item.concentration.trim() || null,
+            pharmaceutical_form: item.pharmaceutical_form.trim() || null,
+            quantity: item.quantity.trim() || null,
+            dosage: item.dosage.trim(),
+            duration: item.duration.trim() || null,
+            instructions: item.instructions.trim() || null,
+            sort_order: index,
+          }))
+        );
+      if (itemError) {
+        setMessage(
+          `O rascunho foi criado, mas não foi possível gravar todos os medicamentos: ${itemError.message}`
+        );
+        return;
+      }
+
+      setMessage(
+        `Rascunho salvo com ${items.length} medicamento${items.length === 1 ? "" : "s"}. Imprima e assine manualmente.`
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar a prescrição."
+      );
+    } finally {
+      setIsSaving(false);
     }
-    const { error: item } = await supabase
-      .from("prescription_items")
-      .insert({ prescription_id: p.id, ...form });
-    setMessage(
-      item?.message ||
-        "Rascunho de prescrição salvo. A assinatura ainda precisa ser feita e registrada pela médica."
-    );
   }
+
+  const isSpecialControl = prescriptionType === "special_control";
+
   return (
     <ModuleShell
       patient={patient}
       go={go}
       isTestMode={isTestMode}
-      eyebrow="PRESCRIÇÃO DIGITAL"
+      eyebrow="PRESCRIÇÃO"
       title="Nova prescrição"
-      description="Salve a prescrição no prontuário e gere o PDF para assinatura e entrega."
+      description="Escolha o tipo de receituário, inclua os medicamentos e imprima as duas vias para assinatura manual."
     >
       <form className="card clinical-form print-area" onSubmit={save}>
-        <div className="form-grid">
-          <label>
-            Medicamento
-            <input
-              required
-              value={form.medication}
-              onChange={e => setForm({ ...form, medication: e.target.value })}
-            />
-          </label>
-          <label>
-            Concentração
-            <input
-              value={form.concentration}
-              onChange={e =>
-                setForm({ ...form, concentration: e.target.value })
-              }
-            />
-          </label>
-          <label>
-            Forma farmacêutica
-            <input
-              value={form.pharmaceutical_form}
-              onChange={e =>
-                setForm({ ...form, pharmaceutical_form: e.target.value })
-              }
-            />
-          </label>
-          <label>
-            Posologia
-            <input
-              required
-              value={form.dosage}
-              onChange={e => setForm({ ...form, dosage: e.target.value })}
-            />
-          </label>
-          <label>
-            Duração
-            <input
-              value={form.duration}
-              onChange={e => setForm({ ...form, duration: e.target.value })}
-            />
-          </label>
-          <label className="wide">
-            Instruções
-            <textarea
-              value={form.instructions}
-              onChange={e => setForm({ ...form, instructions: e.target.value })}
-            />
-          </label>
+        <label className="prescription-type-field">
+          Tipo de receituário
+          <select
+            value={prescriptionType}
+            onChange={event =>
+              setPrescriptionType(event.target.value as PrescriptionType)
+            }
+          >
+            <option value="simple">Receita simples</option>
+            <option value="special_control">
+              Receita de Controle Especial (RCE)
+            </option>
+          </select>
+        </label>
+
+        {isSpecialControl ? (
+          <p className="prescription-form-note">
+            A RCE física exige a identificação completa do paciente e assinatura
+            manual. Use esta opção somente quando o medicamento exigir esse
+            modelo; notificações A, B/B2, talidomida e outros formulários
+            específicos não estão incluídos. Verifique também as regras da
+            Vigilância Sanitária local.
+          </p>
+        ) : (
+          <p className="prescription-form-note">
+            A receita simples será impressa em duas cópias identificadas. Ela
+            não substitui um receituário especial quando o medicamento exigir
+            outro modelo.
+          </p>
+        )}
+
+        {isSpecialControl && (
+          <div className="form-grid prescription-patient-details">
+            <label>
+              Endereço completo do paciente
+              <textarea
+                required
+                rows={2}
+                value={patientAddress}
+                onChange={event => setPatientAddress(event.target.value)}
+              />
+            </label>
+            <label>
+              CPF ou passaporte
+              <input
+                required
+                value={patientDocument}
+                onChange={event => setPatientDocument(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="prescription-items-editor">
+          {items.map((item, index) => (
+            <fieldset className="prescription-item-editor" key={index}>
+              <legend>Medicamento {index + 1}</legend>
+              {items.length > 1 && (
+                <button
+                  className="prescription-remove-item"
+                  type="button"
+                  onClick={() =>
+                    setItems(current =>
+                      current.filter((_, itemIndex) => itemIndex !== index)
+                    )
+                  }
+                >
+                  <X size={14} aria-hidden="true" />
+                  Remover
+                </button>
+              )}
+              <div className="form-grid">
+                <label>
+                  Medicamento
+                  <input
+                    required
+                    value={item.medication}
+                    onChange={event =>
+                      updateItem(index, "medication", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Concentração
+                  <input
+                    required={isSpecialControl}
+                    value={item.concentration}
+                    onChange={event =>
+                      updateItem(index, "concentration", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Forma farmacêutica
+                  <input
+                    required={isSpecialControl}
+                    value={item.pharmaceutical_form}
+                    onChange={event =>
+                      updateItem(
+                        index,
+                        "pharmaceutical_form",
+                        event.target.value
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  Quantidade
+                  <input
+                    required={isSpecialControl}
+                    placeholder="Ex.: 30 comprimidos"
+                    value={item.quantity}
+                    onChange={event =>
+                      updateItem(index, "quantity", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Posologia
+                  <input
+                    required
+                    value={item.dosage}
+                    onChange={event =>
+                      updateItem(index, "dosage", event.target.value)
+                    }
+                  />
+                </label>
+                <label>
+                  Duração
+                  <input
+                    value={item.duration}
+                    onChange={event =>
+                      updateItem(index, "duration", event.target.value)
+                    }
+                  />
+                </label>
+                <label className="wide">
+                  Instruções
+                  <textarea
+                    value={item.instructions}
+                    onChange={event =>
+                      updateItem(index, "instructions", event.target.value)
+                    }
+                  />
+                </label>
+              </div>
+            </fieldset>
+          ))}
+          <button
+            className="outline prescription-add-item"
+            type="button"
+            onClick={() =>
+              setItems(current => [...current, emptyPrescriptionItem()])
+            }
+          >
+            <Plus size={15} aria-hidden="true" />
+            Adicionar medicamento
+          </button>
         </div>
+
         {message && <p className="form-message">{message}</p>}
         <div className="modal-actions">
           <button
             className="outline"
             type="button"
-            onClick={() => window.print()}
+            onClick={event => {
+              if (event.currentTarget.form?.reportValidity()) window.print();
+            }}
           >
             Imprimir / gerar PDF
           </button>
-          <button className="primary">Salvar prescrição</button>
+          <button className="primary" disabled={isSaving}>
+            {isSaving ? "Salvando…" : "Salvar prescrição"}
+          </button>
         </div>
       </form>
+      <PrescriptionPrint
+        patient={patient}
+        prescriptionType={prescriptionType}
+        items={items}
+        patientAddress={patientAddress}
+        patientDocument={patientDocument}
+      />
     </ModuleShell>
   );
+}
+
+function emptyPrescriptionItem(): PrescriptionItem {
+  return {
+    medication: "",
+    concentration: "",
+    pharmaceutical_form: "",
+    quantity: "",
+    dosage: "",
+    duration: "",
+    instructions: "",
+  };
 }
 
 function Exams({
