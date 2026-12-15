@@ -1,0 +1,331 @@
+.prescription-print-root {
+  display: none;
+}
+
+.prescription-copy {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 13mm 14mm 11mm;
+  background: #fff;
+  color: #181716;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 9.4pt;
+  line-height: 1.35;
+}
+
+.prescription-copy * {
+  box-sizing: border-box;
+}
+
+.prescription-print-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.prescription-print-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3mm;
+}
+
+.prescription-print-brand img {
+  display: block;
+  width: 30mm;
+  height: auto;
+  object-fit: contain;
+}
+
+.prescription-print-brand span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: #191817;
+  font-family: Georgia, "Times New Roman", serif;
+  line-height: 1;
+}
+
+.prescription-print-brand strong {
+  font-size: 13.5pt;
+  font-weight: 400;
+  letter-spacing: 0.25em;
+  white-space: nowrap;
+}
+
+.prescription-print-brand small {
+  align-self: center;
+  margin-top: 1.7mm;
+  color: #766d67;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 6.4pt;
+  letter-spacing: 0.34em;
+}
+
+.prescription-print-header > p {
+  margin: 2.5mm 0 0;
+  color: #463b34;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 8.6pt;
+  letter-spacing: 0.025em;
+}
+
+.prescription-print-identification {
+  display: grid;
+  grid-template-columns: 1.18fr 0.82fr;
+  align-items: stretch;
+  gap: 4mm;
+  margin-top: 9mm;
+}
+
+.prescription-print-box {
+  border: 0.35mm solid #34302d;
+  padding: 2.6mm 3mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.prescription-print-box h2,
+.prescription-print-issue h1 {
+  margin: 0 0 2.2mm;
+  color: #1d1b19;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 7.7pt;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.prescription-print-box dl {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+  margin: 0;
+  font-size: 7.7pt;
+  line-height: 1.25;
+}
+
+.prescription-print-box dl > div {
+  display: grid;
+  grid-template-columns: 25mm minmax(0, 1fr);
+  column-gap: 1mm;
+}
+
+.prescription-print-box dt {
+  font-weight: 700;
+}
+
+.prescription-print-box dd {
+  min-width: 0;
+  min-height: 3.8mm;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.prescription-print-issue {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 1mm 0;
+}
+
+.prescription-print-issue h1 {
+  margin-bottom: 4mm;
+  font-size: 9pt;
+  text-align: left;
+}
+
+.prescription-print-copy-label {
+  margin: 0 0 3mm;
+  color: #342b26;
+  font-size: 8.1pt;
+  font-weight: 700;
+}
+
+.prescription-print-date {
+  margin: 0;
+  font-size: 8.3pt;
+}
+
+.prescription-print-patient {
+  margin-top: 3.5mm;
+}
+
+.prescription-print-patient dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1mm 4mm;
+}
+
+.prescription-print-patient dl > div {
+  grid-template-columns: 23mm minmax(0, 1fr);
+}
+
+.prescription-print-patient dl > .prescription-print-wide {
+  grid-column: 1 / -1;
+}
+
+.prescription-print-medications {
+  margin-top: 6mm;
+}
+
+.prescription-print-medications > h2 {
+  margin: 0 0 2.5mm;
+  border-bottom: 0.25mm solid #cfc7c0;
+  padding-bottom: 1.3mm;
+  color: #24211f;
+  font-size: 8.2pt;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+.prescription-print-medication {
+  margin: 0 0 4.3mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.prescription-print-medication-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5mm;
+  min-width: 0;
+  font-size: 9.6pt;
+}
+
+.prescription-print-medication-heading > span:first-child {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.prescription-print-medication-heading strong {
+  min-width: 0;
+  font-weight: 700;
+}
+
+.prescription-print-leader {
+  flex: 1 1 auto;
+  min-width: 8mm;
+  border-bottom: 0.25mm dotted #777;
+  transform: translateY(-1mm);
+}
+
+.prescription-print-quantity {
+  flex: 0 0 auto;
+  max-width: 52mm;
+  font-size: 8.5pt;
+  text-align: right;
+}
+
+.prescription-print-detail,
+.prescription-print-dosage {
+  margin: 1.3mm 0 0 5mm;
+  font-size: 8.8pt;
+  overflow-wrap: anywhere;
+}
+
+.prescription-print-buyer-note {
+  margin: 4mm 0 0;
+  color: #625b56;
+  font-size: 7.2pt;
+}
+
+.prescription-print-signature {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 7mm;
+  padding: 0 10mm;
+  text-align: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.prescription-print-signature p {
+  align-self: flex-end;
+  margin: 0 0 7mm;
+  font-size: 8pt;
+}
+
+.prescription-print-signature span {
+  display: block;
+  width: 100%;
+  border-top: 0.3mm solid #272421;
+  margin-bottom: 1.4mm;
+}
+
+.prescription-print-signature strong {
+  font-size: 7.2pt;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+}
+
+.prescription-print-footer {
+  width: 100%;
+  margin-top: 6mm;
+  border-top: 0.25mm solid #ddd6d0;
+  padding-top: 2.5mm;
+  color: #9a7e6b;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 7.3pt;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.prescription-print-footer p {
+  margin: 0;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 210mm !important;
+    min-width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  body > #root {
+    display: none !important;
+  }
+
+  body > .prescription-print-root {
+    display: block !important;
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .prescription-copy {
+    display: block !important;
+    width: 210mm !important;
+    min-height: 297mm !important;
+    margin: 0 !important;
+    padding: 13mm 14mm 11mm !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+    break-after: page;
+    page-break-after: always;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .prescription-copy:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
