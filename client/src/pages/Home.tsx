@@ -43,6 +43,7 @@ import {
 import "@/components/PrescriptionEditor.css";
 import { emptyPatient, patientView, type Patient } from "@/lib/patients";
 import { canAccessView, isAppRole, type AppRole } from "@/lib/access";
+import "./PasswordSettings.css";
 
 type View =
   | "dashboard"
@@ -152,6 +153,7 @@ export default function Home() {
   const [sessionRole, setSessionRole] = useState<AppRole | null>(null);
   const [sessionActive, setSessionActive] = useState(false);
   const [accessMessage, setAccessMessage] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -202,14 +204,7 @@ export default function Home() {
     });
     const { data: listener } = supabase.auth.onAuthStateChange(
       (event, session) => {
-        if (
-          [
-            "INITIAL_SESSION",
-            "SIGNED_IN",
-            "SIGNED_OUT",
-            "USER_UPDATED",
-          ].includes(event)
-        ) {
+        if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(event)) {
           window.setTimeout(() => {
             void syncSession(session);
           }, 0);
@@ -249,15 +244,18 @@ export default function Home() {
   const go = (next: View) => {
     if (!canAccessView(sessionRole, next)) {
       setView("dashboard");
+      setSettingsOpen(false);
       return;
     }
     setView(next);
+    setSettingsOpen(false);
     setSideOpen(false);
   };
 
   useEffect(() => {
     setPatient(emptyPatient);
     setView("dashboard");
+    setSettingsOpen(false);
   }, [sessionEmail, sessionRole]);
 
   if (!sessionActive) {
@@ -292,6 +290,7 @@ export default function Home() {
   );
   const isTestMode = false;
   const isReception = sessionRole === "reception";
+  const pageTitle = settingsOpen ? "Configurações" : titles[activeView];
 
   return (
     <main className="dermos-pro">
@@ -381,7 +380,13 @@ export default function Home() {
                 Financeiro
               </button>
             )}
-            <button>
+            <button
+              className={settingsOpen ? "active" : ""}
+              onClick={() => {
+                setSettingsOpen(true);
+                setSideOpen(false);
+              }}
+            >
               <Settings size={17} />
               Configurações
             </button>
@@ -399,16 +404,17 @@ export default function Home() {
           </div>
         </aside>
         <section className="workspace">
-          <Top title={titles[activeView]} onMenu={() => setSideOpen(true)} />
+          <Top title={pageTitle} onMenu={() => setSideOpen(true)} />
           <div className="main-content">
-            {activeView === "dashboard" && (
+            {settingsOpen && <PasswordSettings />}
+            {!settingsOpen && activeView === "dashboard" && (
               <Dashboard
                 go={go}
                 sessionEmail={sessionEmail}
                 sessionRole={sessionRole}
               />
             )}
-            {activeView === "patients" && (
+            {!settingsOpen && activeView === "patients" && (
               <Patients
                 go={go}
                 setPatient={setPatient}
@@ -422,7 +428,7 @@ export default function Home() {
                 }
               />
             )}
-            {activeView === "record" && (
+            {!settingsOpen && activeView === "record" && (
               <Record
                 patient={patient}
                 go={go}
@@ -430,7 +436,7 @@ export default function Home() {
                 role={sessionRole}
               />
             )}
-            {activeView === "photos" && (
+            {!settingsOpen && activeView === "photos" && (
               <Photos
                 patient={patient}
                 go={go}
@@ -438,7 +444,7 @@ export default function Home() {
                 sessionRole={sessionRole}
               />
             )}
-            {activeView === "lesions" && (
+            {!settingsOpen && activeView === "lesions" && (
               <Lesions
                 patient={patient}
                 go={go}
@@ -446,7 +452,7 @@ export default function Home() {
                 sessionRole={sessionRole}
               />
             )}
-            {activeView === "prescription" && (
+            {!settingsOpen && activeView === "prescription" && (
               <Prescription
                 patient={patient}
                 go={go}
@@ -454,7 +460,7 @@ export default function Home() {
                 sessionRole={sessionRole}
               />
             )}
-            {activeView === "exams" && (
+            {!settingsOpen && activeView === "exams" && (
               <Exams
                 patient={patient}
                 go={go}
@@ -462,7 +468,7 @@ export default function Home() {
                 sessionRole={sessionRole}
               />
             )}
-            {activeView === "agenda" && (
+            {!settingsOpen && activeView === "agenda" && (
               <Agenda
                 isTestMode={isTestMode}
                 sessionRole={sessionRole}
@@ -470,9 +476,9 @@ export default function Home() {
                 go={go}
               />
             )}
-            {activeView === "messages" && <Messages />}
-            {activeView === "finance" && <Finance />}
-            {activeView === "dermatology" && (
+            {!settingsOpen && activeView === "messages" && <Messages />}
+            {!settingsOpen && activeView === "finance" && <Finance />}
+            {!settingsOpen && activeView === "dermatology" && (
               <ClinicalModules patient={patient} setPatient={setPatient} />
             )}
           </div>
@@ -1012,6 +1018,140 @@ function AuthDialog({ onClose }: { onClose: () => void }) {
     </div>
   );
 }
+
+function PasswordSettings() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [success, setSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setMessage("");
+    setSuccess(false);
+
+    if (newPassword.length < 8) {
+      setMessage("A nova senha deve ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage("A nova senha e a confirmação não correspondem.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setMessage("Escolha uma senha diferente da senha atual.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+        current_password: currentPassword,
+      });
+      if (error) {
+        const detail = error.message.toLowerCase();
+        setMessage(
+          detail.includes("current password") ||
+            detail.includes("password is incorrect")
+            ? "A senha atual não confere. Confira e tente novamente."
+            : "Não foi possível alterar a senha. Confira os dados e tente novamente."
+        );
+        return;
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setSuccess(true);
+      setMessage(
+        "Senha alterada com sucesso. Use a nova senha no próximo acesso."
+      );
+    } catch {
+      setMessage("Ocorreu um erro ao alterar a senha. Tente novamente.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">SEGURANÇA · CONTA</p>
+          <h1>Configurações</h1>
+          <p>Altere sua senha com segurança, sem enviar link por e-mail.</p>
+        </div>
+      </div>
+      <form
+        className="card password-settings-form"
+        onSubmit={event => void submit(event)}
+      >
+        <div className="password-settings-intro">
+          <div className="empty-mark">
+            <KeyRound size={23} />
+          </div>
+          <div>
+            <p className="eyebrow">CREDENCIAIS DE ACESSO</p>
+            <h2>Alterar senha</h2>
+            <p>
+              Informe sua senha atual e escolha uma nova senha pessoal com pelo
+              menos 8 caracteres.
+            </p>
+          </div>
+        </div>
+        <label>
+          Senha atual
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={currentPassword}
+            onChange={event => setCurrentPassword(event.target.value)}
+          />
+        </label>
+        <label>
+          Nova senha
+          <input
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+            value={newPassword}
+            onChange={event => setNewPassword(event.target.value)}
+          />
+        </label>
+        <label>
+          Confirmar nova senha
+          <input
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            required
+            value={confirmPassword}
+            onChange={event => setConfirmPassword(event.target.value)}
+          />
+        </label>
+        {message && (
+          <p
+            role={success ? "status" : "alert"}
+            className={success ? "module-message" : "form-message"}
+          >
+            {message}
+          </p>
+        )}
+        <div className="password-settings-actions">
+          <button className="primary" disabled={loading}>
+            <Lock size={15} /> {loading ? "Alterando..." : "Salvar nova senha"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
 function ModuleShell({
   patient,
   go,
