@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -431,16 +431,36 @@ export default function Home() {
               />
             )}
             {activeView === "photos" && (
-              <Photos patient={patient} go={go} isTestMode={isTestMode} />
+              <Photos
+                patient={patient}
+                go={go}
+                isTestMode={isTestMode}
+                sessionRole={sessionRole}
+              />
             )}
             {activeView === "lesions" && (
-              <Lesions patient={patient} go={go} isTestMode={isTestMode} />
+              <Lesions
+                patient={patient}
+                go={go}
+                isTestMode={isTestMode}
+                sessionRole={sessionRole}
+              />
             )}
             {activeView === "prescription" && (
-              <Prescription patient={patient} go={go} isTestMode={isTestMode} />
+              <Prescription
+                patient={patient}
+                go={go}
+                isTestMode={isTestMode}
+                sessionRole={sessionRole}
+              />
             )}
             {activeView === "exams" && (
-              <Exams patient={patient} go={go} isTestMode={isTestMode} />
+              <Exams
+                patient={patient}
+                go={go}
+                isTestMode={isTestMode}
+                sessionRole={sessionRole}
+              />
             )}
             {activeView === "agenda" && (
               <Agenda
@@ -1015,7 +1035,8 @@ function ModuleShell({
         className="back"
         onClick={() => go(patient.id ? "record" : "patients")}
       >
-        <ArrowLeft size={15} /> {patient.id ? "Voltar para consulta" : "Voltar para pacientes"}
+        <ArrowLeft size={15} />{" "}
+        {patient.id ? "Voltar para consulta" : "Voltar para pacientes"}
       </button>
       <div className="page-heading">
         <div>
@@ -1203,15 +1224,24 @@ function Photos({
   patient,
   go,
   isTestMode,
+  sessionRole,
 }: {
   patient: Patient;
   go: (v: View) => void;
   isTestMode: boolean;
+  sessionRole: AppRole | null;
 }) {
   const [items, setItems] = useState<any[]>([]);
   const [region, setRegion] = useState("");
   const [group, setGroup] = useState("face");
   const [label, setLabel] = useState<"before" | "after">("before");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValues, setEditValues] = useState({
+    display_name: "",
+    body_region: "",
+    comparison_group: "",
+  });
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [uploading, setUploading] = useState(false);
   async function load() {
@@ -1219,15 +1249,20 @@ function Photos({
       setItems([]);
       return;
     }
-    const { data } = await supabase
-      .from("attachments")
-      .select(
-        "id,display_name,storage_path,captured_at,body_region,comparison_group"
-      )
-      .eq("patient_id", patient.id)
-      .eq("kind", "clinical_photo")
-      .order("created_at", { ascending: false })
-      .limit(100);
+    const [{ data: user }, { data }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from("attachments")
+        .select(
+          "id,display_name,storage_path,captured_at,body_region,comparison_group,uploaded_by"
+        )
+        .eq("patient_id", patient.id)
+        .eq("kind", "clinical_photo")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    setCurrentUserId(user.user?.id ?? null);
     if (!data) return;
     const withUrls = await Promise.all(
       data.map(async x => {
@@ -1284,6 +1319,59 @@ function Photos({
     setMessage(error?.message || "Foto adicionada à galeria privada.");
     setUploading(false);
     if (!error) load();
+  }
+  function beginEdit(item: any) {
+    setEditingId(item.id);
+    setEditValues({
+      display_name: item.display_name || "",
+      body_region: item.body_region || "",
+      comparison_group: item.comparison_group || "",
+    });
+  }
+  async function savePhotoEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingId || isTestMode) return;
+    const { data, error } = await supabase
+      .from("attachments")
+      .update({ ...editValues, updated_at: new Date().toISOString() })
+      .eq("id", editingId)
+      .eq("patient_id", patient.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setMessage(error?.message || "Não foi possível editar a foto.");
+      return;
+    }
+    setMessage("Informações da foto atualizadas.");
+    setEditingId(null);
+    await load();
+  }
+  async function removePhoto(item: any) {
+    if (!window.confirm(`Remover “${item.display_name}” da galeria ativa?`))
+      return;
+    const { data: user } = await supabase.auth.getUser();
+    if (!user.user) {
+      setMessage("Sessão expirada. Entre novamente para remover a foto.");
+      return;
+    }
+    const { data, error } = await supabase
+      .from("attachments")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: user.user.id,
+      })
+      .eq("id", item.id)
+      .eq("patient_id", patient.id)
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
+    setMessage(
+      error?.message ||
+        (data
+          ? "Foto removida da galeria ativa."
+          : "Não foi possível remover a foto.")
+    );
+    if (data) await load();
   }
   const groups = Array.from(
     new Set(items.map(x => x.comparison_group || x.body_region || "sem grupo"))
@@ -1395,6 +1483,110 @@ function Photos({
           </p>
         </div>
       )}
+      <section className="card appointment-list">
+        <SectionTitle
+          eyebrow="ARQUIVO FOTOGRÁFICO"
+          title="Fotos clínicas salvas"
+        />
+        {items.map(item => (
+          <div className="day-row" key={item.id}>
+            <time>{formatDate(item.captured_at)}</time>
+            <div>
+              {editingId === item.id ? (
+                <form className="form-grid" onSubmit={savePhotoEdit}>
+                  <label>
+                    Nome
+                    <input
+                      required
+                      value={editValues.display_name}
+                      onChange={e =>
+                        setEditValues({
+                          ...editValues,
+                          display_name: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Região corporal
+                    <input
+                      value={editValues.body_region}
+                      onChange={e =>
+                        setEditValues({
+                          ...editValues,
+                          body_region: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Grupo de comparação
+                    <input
+                      value={editValues.comparison_group}
+                      onChange={e =>
+                        setEditValues({
+                          ...editValues,
+                          comparison_group: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <button className="primary" type="submit">
+                    Salvar alterações
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <b>{item.display_name}</b>
+                  <small>
+                    {item.body_region || "Sem região"} · grupo{" "}
+                    {item.comparison_group || "sem grupo"}
+                  </small>
+                </>
+              )}
+            </div>
+            {item.url && (
+              <a
+                className="outline"
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Visualizar
+              </a>
+            )}
+            {(sessionRole === "owner" ||
+              (sessionRole === "doctor" &&
+                item.uploaded_by === currentUserId)) &&
+              editingId !== item.id && (
+                <>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => beginEdit(item)}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => void removePhoto(item)}
+                  >
+                    Remover
+                  </button>
+                </>
+              )}
+          </div>
+        ))}
+        {!items.length && <p>Nenhuma foto clínica ativa.</p>}
+      </section>
     </ModuleShell>
   );
 }
@@ -1403,10 +1595,12 @@ function Lesions({
   patient,
   go,
   isTestMode,
+  sessionRole,
 }: {
   patient: Patient;
   go: (v: View) => void;
   isTestMode: boolean;
+  sessionRole: AppRole | null;
 }) {
   const [form, setForm] = useState({
     code: "",
@@ -1417,6 +1611,33 @@ function Lesions({
     notes: "",
   });
   const [message, setMessage] = useState("");
+  const [items, setItems] = useState<any[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  async function load() {
+    if (isTestMode || !patient.id || patient.id.startsWith("test-")) {
+      setItems([]);
+      return;
+    }
+    const [{ data: user }, { data, error }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from("lesions")
+        .select(
+          "id,code,body_region,topography,morphology,size_mm,notes,created_by,created_at"
+        )
+        .eq("patient_id", patient.id)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ]);
+    setCurrentUserId(user.user?.id ?? null);
+    if (error) setMessage(error.message);
+    else setItems(data ?? []);
+  }
+  useEffect(() => {
+    void load();
+  }, [patient.id, isTestMode]);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (isTestMode || patient.id.startsWith("test-")) {
@@ -1424,13 +1645,82 @@ function Lesions({
       return;
     }
     const { data: u } = await supabase.auth.getUser();
-    const { error } = await supabase.from("lesions").insert({
-      patient_id: patient.id,
-      created_by: u.user?.id,
+    if (!u.user) {
+      setMessage("Sessão expirada. Entre novamente para salvar a lesão.");
+      return;
+    }
+    const values = {
       ...form,
       size_mm: form.size_mm ? Number(form.size_mm) : null,
+      updated_at: new Date().toISOString(),
+    };
+    const result = editingId
+      ? await supabase
+          .from("lesions")
+          .update(values)
+          .eq("id", editingId)
+          .eq("patient_id", patient.id)
+          .select("id")
+          .maybeSingle()
+      : await supabase
+          .from("lesions")
+          .insert({ patient_id: patient.id, created_by: u.user.id, ...values })
+          .select("id")
+          .maybeSingle();
+    if (result.error || !result.data) {
+      setMessage(result.error?.message || "Não foi possível salvar a lesão.");
+      return;
+    }
+    setMessage(
+      editingId ? "Lesão atualizada." : "Lesão registrada no mapa corporal."
+    );
+    setEditingId(null);
+    setForm({
+      code: "",
+      body_region: "",
+      topography: "",
+      morphology: "",
+      size_mm: "",
+      notes: "",
     });
-    setMessage(error?.message || "Lesão registrada no mapa corporal.");
+    await load();
+  }
+  function beginEdit(item: any) {
+    setEditingId(item.id);
+    setForm({
+      code: item.code || "",
+      body_region: item.body_region || "",
+      topography: item.topography || "",
+      morphology: item.morphology || "",
+      size_mm: item.size_mm == null ? "" : String(item.size_mm),
+      notes: item.notes || "",
+    });
+  }
+  async function removeLesion(item: any) {
+    if (!window.confirm(`Remover a lesão ${item.code} do mapa ativo?`)) return;
+    const { data: user } = await supabase.auth.getUser();
+    if (!user.user) {
+      setMessage("Sessão expirada. Entre novamente para remover a lesão.");
+      return;
+    }
+    const { data, error } = await supabase
+      .from("lesions")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: user.user.id,
+      })
+      .eq("id", item.id)
+      .eq("patient_id", patient.id)
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
+    setMessage(
+      error?.message ||
+        (data
+          ? "Lesão removida do mapa ativo."
+          : "Não foi possível remover a lesão.")
+    );
+    if (data) await load();
   }
   return (
     <ModuleShell
@@ -1494,9 +1784,77 @@ function Lesions({
         </div>
         {message && <p className="form-message">{message}</p>}
         <button className="primary">
-          <Plus size={15} /> Salvar lesão
+          <Plus size={15} /> {editingId ? "Salvar alterações" : "Salvar lesão"}
         </button>
+        {editingId && (
+          <button
+            className="outline"
+            type="button"
+            onClick={() => {
+              setEditingId(null);
+              setForm({
+                code: "",
+                body_region: "",
+                topography: "",
+                morphology: "",
+                size_mm: "",
+                notes: "",
+              });
+            }}
+          >
+            Cancelar edição
+          </button>
+        )}
       </form>
+      <section className="card appointment-list">
+        <SectionTitle
+          eyebrow="LESÕES SALVAS"
+          title={`${items.length} registro${items.length === 1 ? "" : "s"}`}
+        />
+        {items.map(item => {
+          const canEdit =
+            sessionRole === "owner" || item.created_by === currentUserId;
+          return (
+            <div className="day-row" key={item.id}>
+              <time>{formatDate(item.created_at)}</time>
+              <div>
+                <b>
+                  {item.code} · {item.body_region}
+                </b>
+                <small>
+                  {[
+                    item.topography,
+                    item.morphology,
+                    item.size_mm ? `${item.size_mm} mm` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Sem detalhes adicionais"}
+                </small>
+                {item.notes && <small>{item.notes}</small>}
+              </div>
+              {canEdit && (
+                <>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => beginEdit(item)}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => void removeLesion(item)}
+                  >
+                    Remover
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {!items.length && <p>Nenhuma lesão ativa registrada.</p>}
+      </section>
     </ModuleShell>
   );
 }
@@ -1505,10 +1863,12 @@ function Prescription({
   patient,
   go,
   isTestMode,
+  sessionRole,
 }: {
   patient: Patient;
   go: (v: View) => void;
   isTestMode: boolean;
+  sessionRole: AppRole | null;
 }) {
   const [prescriptionType, setPrescriptionType] =
     useState<PrescriptionType>("simple");
@@ -1519,12 +1879,69 @@ function Prescription({
   const [patientDocument, setPatientDocument] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [prescriptionId, setPrescriptionId] = useState<string | null>(null);
+  const [savedDrafts, setSavedDrafts] = useState<any[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const prescriptionFormRef = useRef<HTMLFormElement>(null);
+
+  async function loadDrafts() {
+    if (isTestMode || !patient.id || patient.id.startsWith("test-")) {
+      setSavedDrafts([]);
+      return;
+    }
+    const [{ data: user }, { data, error }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from("prescriptions")
+        .select(
+          "id,professional_id,prescription_type,patient_address_snapshot,patient_document_snapshot,created_at"
+        )
+        .eq("patient_id", patient.id)
+        .eq("status", "draft")
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    setCurrentUserId(user.user?.id ?? null);
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+    const drafts = data ?? [];
+    const { data: savedItems, error: itemsError } = drafts.length
+      ? await supabase
+          .from("prescription_items")
+          .select(
+            "id,prescription_id,medication,concentration,pharmaceutical_form,quantity,dosage,duration,instructions,sort_order"
+          )
+          .in(
+            "prescription_id",
+            drafts.map(row => row.id)
+          )
+          .is("deleted_at", null)
+          .order("sort_order", { ascending: true })
+      : { data: [], error: null };
+    if (itemsError) setMessage(itemsError.message);
+    setSavedDrafts(
+      drafts.map(draft => ({
+        ...draft,
+        items: (savedItems ?? []).filter(
+          item => item.prescription_id === draft.id
+        ),
+      }))
+    );
+  }
+  useEffect(() => {
+    void loadDrafts();
+  }, [patient.id, isTestMode]);
 
   function updateItem<K extends keyof PrescriptionItem>(
     index: number,
     field: K,
     value: string
   ) {
+    setIsDirty(true);
     setItems(current =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, [field]: value } : item
@@ -1532,14 +1949,86 @@ function Prescription({
     );
   }
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    if (isSaving) return;
+  function confirmDiscardPrescriptionChanges() {
+    return (
+      !isDirty ||
+      window.confirm(
+        "Há alterações de receita ainda não salvas. Descartar essas alterações e continuar?"
+      )
+    );
+  }
+
+  function resetPrescriptionForm() {
+    setPrescriptionId(null);
+    setPrescriptionType("simple");
+    setItems([emptyPrescriptionItem()]);
+    setPatientAddress("");
+    setPatientDocument("");
+    setIsDirty(false);
+    setMessage("");
+  }
+
+  function startNewPrescription() {
+    if (isSaving || !confirmDiscardPrescriptionChanges()) return;
+    resetPrescriptionForm();
+  }
+
+  function editDraft(draft: any) {
+    if (isSaving || !confirmDiscardPrescriptionChanges()) return;
+    setPrescriptionId(draft.id);
+    setPrescriptionType(draft.prescription_type);
+    setPatientAddress(draft.patient_address_snapshot || "");
+    setPatientDocument(draft.patient_document_snapshot || "");
+    setItems(
+      draft.items?.length
+        ? draft.items.map((item: any) => ({
+            medication: item.medication || "",
+            concentration: item.concentration || "",
+            pharmaceutical_form: item.pharmaceutical_form || "",
+            quantity: item.quantity || "",
+            dosage: item.dosage || "",
+            duration: item.duration || "",
+            instructions: item.instructions || "",
+          }))
+        : [emptyPrescriptionItem()]
+    );
+    setIsDirty(false);
+    setMessage("Rascunho carregado para edição.");
+  }
+
+  async function cancelDraft(draft: any) {
+    const discardsCurrentChanges = prescriptionId === draft.id && isDirty;
+    if (
+      !window.confirm(
+        discardsCurrentChanges
+          ? "Cancelar este rascunho? Ele ficará no histórico e não poderá ser reaberto. As alterações ainda não salvas deste rascunho também serão descartadas."
+          : "Cancelar este rascunho? Ele ficará no histórico e não poderá ser reaberto."
+      )
+    )
+      return;
+    const { data, error } = await supabase
+      .from("prescriptions")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("id", draft.id)
+      .eq("status", "draft")
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setMessage(error?.message || "Não foi possível cancelar o rascunho.");
+      return;
+    }
+    if (prescriptionId === draft.id) resetPrescriptionForm();
+    setMessage("Rascunho cancelado e retirado da lista ativa.");
+    await loadDrafts();
+  }
+
+  async function saveDraft(): Promise<boolean> {
+    if (isSaving) return false;
     if (isTestMode || patient.id.startsWith("test-")) {
       setMessage(
         "A prescrição não foi enviada: este paciente está apenas no modo de teste."
       );
-      return;
+      return false;
     }
     if (
       prescriptionType === "special_control" &&
@@ -1548,75 +2037,70 @@ function Prescription({
       setMessage(
         "Para a Receita de Controle Especial, informe o endereço e o CPF/passaporte do paciente."
       );
-      return;
+      return false;
     }
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) {
       setMessage("Sessão expirada. Entre novamente para salvar o rascunho.");
-      return;
+      return false;
     }
 
     setIsSaving(true);
     setMessage("");
     try {
-      const { data: p, error } = await supabase
-        .from("prescriptions")
-        .insert({
-          patient_id: patient.id,
-          professional_id: u.user.id,
-          status: "draft",
-          prescription_type: prescriptionType,
-          is_controlled: prescriptionType === "special_control",
-          patient_address_snapshot:
-            prescriptionType === "special_control"
-              ? patientAddress.trim()
-              : null,
-          patient_document_snapshot:
-            prescriptionType === "special_control"
-              ? patientDocument.trim()
-              : null,
-        })
-        .select("id")
-        .single();
-      if (error || !p) {
+      const { data, error } = await supabase.rpc("save_prescription_draft", {
+        p_prescription_id: prescriptionId,
+        p_patient_id: patient.id,
+        p_prescription_type: prescriptionType,
+        p_patient_address: patientAddress.trim() || null,
+        p_patient_document: patientDocument.trim() || null,
+        p_items: items.map(item => ({
+          medication: item.medication.trim(),
+          concentration: item.concentration.trim() || null,
+          pharmaceutical_form: item.pharmaceutical_form.trim() || null,
+          quantity: item.quantity.trim() || null,
+          dosage: item.dosage.trim(),
+          duration: item.duration.trim() || null,
+          instructions: item.instructions.trim() || null,
+        })),
+      });
+      if (error || !data) {
         setMessage(error?.message || "Não foi possível salvar a prescrição.");
-        return;
+        return false;
       }
-
-      const { error: itemError } = await supabase
-        .from("prescription_items")
-        .insert(
-          items.map((item, index) => ({
-            prescription_id: p.id,
-            medication: item.medication.trim(),
-            concentration: item.concentration.trim() || null,
-            pharmaceutical_form: item.pharmaceutical_form.trim() || null,
-            quantity: item.quantity.trim() || null,
-            dosage: item.dosage.trim(),
-            duration: item.duration.trim() || null,
-            instructions: item.instructions.trim() || null,
-            sort_order: index,
-          }))
-        );
-      if (itemError) {
-        setMessage(
-          `O rascunho foi criado, mas não foi possível gravar todos os medicamentos: ${itemError.message}`
-        );
-        return;
-      }
-
+      setPrescriptionId(data);
+      setIsDirty(false);
       setMessage(
         `Rascunho salvo com ${items.length} medicamento${items.length === 1 ? "" : "s"}. Imprima e assine manualmente.`
       );
+      await loadDrafts();
+      return true;
     } catch (error) {
       setMessage(
         error instanceof Error
           ? error.message
           : "Não foi possível salvar a prescrição."
       );
+      return false;
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (prescriptionFormRef.current?.reportValidity()) await saveDraft();
+  }
+
+  function printSavedPrescription() {
+    if (!prescriptionId || isDirty) {
+      setPreviewOpen(false);
+      setMessage(
+        "Salve o rascunho e as alterações antes de imprimir ou salvar em PDF."
+      );
+      return;
+    }
+    window.print();
   }
 
   const isSpecialControl = prescriptionType === "special_control";
@@ -1627,10 +2111,20 @@ function Prescription({
       go={go}
       isTestMode={isTestMode}
       eyebrow="PRESCRIÇÃO"
-      title="Nova prescrição"
+      title={prescriptionId ? "Editar prescrição" : "Nova prescrição"}
       description="Escolha o tipo de receituário, inclua os medicamentos e imprima as duas vias para assinatura manual."
     >
-      <form className="card clinical-form print-area" onSubmit={save}>
+      <form
+        ref={prescriptionFormRef}
+        className="card clinical-form print-area"
+        onSubmit={save}
+        onChange={() => setIsDirty(true)}
+      >
+        {prescriptionId && (
+          <p className="prescription-form-note">
+            Rascunho em edição. Salve as alterações antes de imprimir.
+          </p>
+        )}
         <label className="prescription-type-field">
           Tipo de receituário
           <select
@@ -1692,11 +2186,12 @@ function Prescription({
                 <button
                   className="prescription-remove-item"
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
                     setItems(current =>
                       current.filter((_, itemIndex) => itemIndex !== index)
-                    )
-                  }
+                    );
+                    setIsDirty(true);
+                  }}
                 >
                   <X size={14} aria-hidden="true" />
                   Remover
@@ -1782,9 +2277,10 @@ function Prescription({
           <button
             className="outline prescription-add-item"
             type="button"
-            onClick={() =>
-              setItems(current => [...current, emptyPrescriptionItem()])
-            }
+            onClick={() => {
+              setItems(current => [...current, emptyPrescriptionItem()]);
+              setIsDirty(true);
+            }}
           >
             <Plus size={15} aria-hidden="true" />
             Adicionar medicamento
@@ -1796,23 +2292,75 @@ function Prescription({
           <button
             className="outline"
             type="button"
-            onClick={event => {
-              if (event.currentTarget.form?.reportValidity()) window.print();
-            }}
+            onClick={() => setPreviewOpen(true)}
           >
-            Imprimir / gerar PDF
+            Visualizar receita
           </button>
           <button className="primary" disabled={isSaving}>
-            {isSaving ? "Salvando…" : "Salvar prescrição"}
+            {isSaving ? "Salvando…" : "Salvar rascunho"}
           </button>
         </div>
       </form>
+      <section className="card appointment-list">
+        <SectionTitle
+          eyebrow="HISTÓRICO DE RASCUNHOS"
+          title={`${savedDrafts.length} prescrição${savedDrafts.length === 1 ? "" : "ões"} em rascunho`}
+        />
+        {savedDrafts.map(draft => {
+          const canEdit =
+            sessionRole === "owner" || draft.professional_id === currentUserId;
+          return (
+            <div className="day-row" key={draft.id}>
+              <time>{formatDate(draft.created_at)}</time>
+              <div>
+                <b>
+                  {draft.prescription_type === "special_control"
+                    ? "Receita de Controle Especial (RCE)"
+                    : "Receita simples"}
+                </b>
+                <small>
+                  {draft.items.length} medicamento
+                  {draft.items.length === 1 ? "" : "s"} · não assinada
+                </small>
+              </div>
+              {canEdit && (
+                <>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => editDraft(draft)}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => void cancelDraft(draft)}
+                  >
+                    Cancelar rascunho
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
+        <button
+          className="outline"
+          type="button"
+          onClick={startNewPrescription}
+        >
+          Nova prescrição
+        </button>
+      </section>
       <PrescriptionPrint
         patient={patient}
         prescriptionType={prescriptionType}
         items={items}
         patientAddress={patientAddress}
         patientDocument={patientDocument}
+        previewOpen={previewOpen}
+        onClosePreview={() => setPreviewOpen(false)}
+        onPrint={printSavedPrescription}
       />
     </ModuleShell>
   );
@@ -1834,25 +2382,37 @@ function Exams({
   patient,
   go,
   isTestMode,
+  sessionRole,
 }: {
   patient: Patient;
   go: (v: View) => void;
   isTestMode: boolean;
+  sessionRole: AppRole | null;
 }) {
   const [items, setItems] = useState<any[]>([]);
   const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   async function load() {
     if (isTestMode || !patient.id || patient.id.startsWith("test-")) {
       setItems([]);
       return;
     }
-    const { data, error } = await supabase
-      .from("attachments")
-      .select("id,display_name,storage_path,created_at,size_bytes,mime_type")
-      .eq("patient_id", patient.id)
-      .eq("kind", "exam")
-      .order("created_at", { ascending: false })
-      .limit(100);
+    const [{ data: user }, { data, error }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from("attachments")
+        .select(
+          "id,display_name,storage_path,created_at,size_bytes,mime_type,uploaded_by"
+        )
+        .eq("patient_id", patient.id)
+        .eq("kind", "exam")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    setCurrentUserId(user.user?.id ?? null);
     if (error) {
       setMessage(error.message);
       return;
@@ -1874,6 +2434,56 @@ function Exams({
   useEffect(() => {
     void load();
   }, [patient.id, isTestMode]);
+  async function saveAttachmentName(e: FormEvent) {
+    e.preventDefault();
+    if (!editingId || !editName.trim()) return;
+    const { data, error } = await supabase
+      .from("attachments")
+      .update({
+        display_name: editName.trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", editingId)
+      .eq("patient_id", patient.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setMessage(
+        error?.message || "Não foi possível atualizar o nome do arquivo."
+      );
+      return;
+    }
+    setEditingId(null);
+    setMessage("Nome do documento atualizado.");
+    await load();
+  }
+  async function removeAttachment(item: any) {
+    if (!window.confirm(`Remover “${item.display_name}” dos anexos ativos?`))
+      return;
+    const { data: user } = await supabase.auth.getUser();
+    if (!user.user) {
+      setMessage("Sessão expirada. Entre novamente para remover o anexo.");
+      return;
+    }
+    const { data, error } = await supabase
+      .from("attachments")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: user.user.id,
+      })
+      .eq("id", item.id)
+      .eq("patient_id", patient.id)
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
+    setMessage(
+      error?.message ||
+        (data
+          ? "Anexo removido da lista ativa."
+          : "Não foi possível remover o anexo.")
+    );
+    if (data) await load();
+  }
   return (
     <ModuleShell
       patient={patient}
@@ -1910,7 +2520,27 @@ function Exams({
           <div className="day-row" key={item.id}>
             <time>{formatDate(item.created_at)}</time>
             <div>
-              <b>{item.display_name}</b>
+              {editingId === item.id ? (
+                <form onSubmit={saveAttachmentName}>
+                  <input
+                    required
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                  />
+                  <button className="primary" type="submit">
+                    Salvar
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              ) : (
+                <b>{item.display_name}</b>
+              )}
               <small>
                 {item.mime_type} ·{" "}
                 {item.size_bytes
@@ -1932,6 +2562,30 @@ function Exams({
                 {item.linkError || "Link temporário indisponível"}
               </span>
             )}
+            {(sessionRole === "owner" ||
+              (sessionRole === "doctor" &&
+                item.uploaded_by === currentUserId)) &&
+              editingId !== item.id && (
+                <>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => {
+                      setEditingId(item.id);
+                      setEditName(item.display_name || "");
+                    }}
+                  >
+                    Editar nome
+                  </button>
+                  <button
+                    className="outline"
+                    type="button"
+                    onClick={() => void removeAttachment(item)}
+                  >
+                    Remover
+                  </button>
+                </>
+              )}
           </div>
         ))}
         {!items.length && (

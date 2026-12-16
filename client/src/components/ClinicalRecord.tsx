@@ -8,6 +8,7 @@ import {
   Plus,
   Save,
   Sparkles,
+  X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Patient } from "@/lib/patients";
@@ -87,6 +88,9 @@ export function ClinicalRecord({
   const [aiTranscript, setAiTranscript] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<any | null>(null);
+  const [canceling, setCanceling] = useState(false);
   const canUseAI = role === "owner" || role === "doctor";
 
   function setNote(next: Note, markDirty = true) {
@@ -108,6 +112,7 @@ export function ClinicalRecord({
         "id,patient_id,professional_id,status,parent_encounter_id,chief_complaint,history,habits_and_routine,medications_mentioned,allergies_mentioned,physical_exam,dermoscopic_exam,assessment,plan,fototipo,topography,lesion_description,ai_draft_source,ai_draft_reviewed_at,signed_at,created_at,updated_at"
       )
       .eq("patient_id", patient.id)
+      .neq("status", "cancelled")
       .order("created_at", { ascending: false })
       .limit(100);
     if (error) {
@@ -120,6 +125,7 @@ export function ClinicalRecord({
       .select("id,encounter_id,storage_path,display_name")
       .eq("patient_id", patient.id)
       .eq("kind", "consultation_audio")
+      .is("deleted_at", null)
       .not("encounter_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(100);
@@ -157,6 +163,7 @@ export function ClinicalRecord({
     dirty.current = false;
     setSelected(null);
     setSelectedStatus(null);
+    setPendingCancel(null);
     setAiSource(false);
     setAiReviewed(false);
     setAiTranscript("");
@@ -167,6 +174,16 @@ export function ClinicalRecord({
       if (dirty.current) void persist(formRef.current);
     };
   }, [patient.id]);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getUser().then(({ data, error }) => {
+      if (active) setCurrentUserId(error ? null : data.user?.id || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function persist(snapshot = formRef.current) {
     const targetPatientId = patient.id;
@@ -340,7 +357,9 @@ export function ClinicalRecord({
         upsert: false,
       });
     if (uploadError)
-      throw new Error(`Não foi possível salvar o áudio privado: ${uploadError.message}`);
+      throw new Error(
+        `Não foi possível salvar o áudio privado: ${uploadError.message}`
+      );
     const { data: attachment, error: attachmentError } = await supabase
       .from("attachments")
       .insert({
@@ -365,29 +384,54 @@ export function ClinicalRecord({
 
   async function deleteAudio(encounterIdToDelete: string) {
     const audio = audioByEncounter[encounterIdToDelete];
-    if (!audio || !window.confirm("Excluir definitivamente o áudio privado desta consulta?")) return;
+    if (
+      !audio ||
+      !window.confirm(
+        "Excluir o arquivo privado de áudio e removê-lo da consulta? O registro será preservado no histórico de auditoria."
+      )
+    )
+      return;
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user) {
+      setMessage("Sessão expirada. Entre novamente para excluir o áudio.");
+      return;
+    }
     const { data: attachment, error: findError } = await supabase
       .from("attachments")
       .select("storage_path")
       .eq("id", audio.id)
+      .is("deleted_at", null)
       .single();
     if (findError || !attachment) {
-      setMessage(`Não foi possível localizar o áudio: ${findError?.message || "anexo inexistente"}`);
+      setMessage(
+        `Não foi possível localizar o áudio: ${findError?.message || "anexo inexistente"}`
+      );
       return;
     }
     const { error: storageError } = await supabase.storage
       .from("clinical-files")
       .remove([attachment.storage_path]);
     if (storageError) {
-      setMessage(`Não foi possível excluir o arquivo privado: ${storageError.message}`);
+      setMessage(
+        `Não foi possível excluir o arquivo privado: ${storageError.message}`
+      );
       return;
     }
-    const { error: deleteError } = await supabase
+    const { data: hiddenAttachment, error: deleteError } = await supabase
       .from("attachments")
-      .delete()
-      .eq("id", audio.id);
-    if (deleteError) {
-      setMessage(`Arquivo apagado, mas o registro não foi removido: ${deleteError.message}`);
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: userData.user.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", audio.id)
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
+    if (deleteError || !hiddenAttachment) {
+      setMessage(
+        `O arquivo foi apagado do armazenamento, mas o registro ainda não foi removido da consulta. Tente novamente para concluir a atualização. ${deleteError?.message || "O anexo não foi localizado."}`
+      );
       return;
     }
     setAudioByEncounter(current => {
@@ -395,8 +439,11 @@ export function ClinicalRecord({
       delete next[encounterIdToDelete];
       return next;
     });
-    if (audioAttachmentId.current === audio.id) audioAttachmentId.current = null;
-    setMessage("Áudio privado excluído.");
+    if (audioAttachmentId.current === audio.id)
+      audioAttachmentId.current = null;
+    setMessage(
+      "Áudio privado excluído; o registro foi preservado na auditoria."
+    );
   }
 
   async function importAi(result: AiResult, sourcePatientId: string) {
@@ -472,6 +519,84 @@ export function ClinicalRecord({
       await loadHistory();
     }
   }
+  async function cancelEncounter(item: any) {
+    if (canceling) return;
+    setCanceling(true);
+    setMessage("");
+    const targetPatientId = patient.id;
+    try {
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = undefined;
+      if (dirty.current) {
+        await persist(formRef.current);
+        if (dirty.current) {
+          setPendingCancel(null);
+          setCanceling(false);
+          return;
+        }
+      }
+
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+      const userId = userData.user?.id;
+      if (userError || !userId)
+        throw new Error("Sessão expirada. Entre novamente.");
+      if (role !== "owner" && item.professional_id !== userId)
+        throw new Error(
+          "Somente a pessoa autora ou a responsável da clínica pode cancelar esta evolução."
+        );
+      if (item.status !== "draft" && item.status !== "signed")
+        throw new Error(
+          "Esta evolução não está mais ativa e não pode ser cancelada."
+        );
+
+      // A alteração é intencionalmente limitada ao status. Conteúdo, autoria,
+      // assinatura e eventuais adendos permanecem íntegros para auditoria.
+      const { data, error } = await supabase
+        .from("encounters")
+        .update({ status: "cancelled" })
+        .eq("id", item.id)
+        .eq("status", item.status)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data)
+        throw new Error(
+          "O registro mudou ou não está autorizado. Atualize o histórico e tente novamente."
+        );
+
+      if (activePatientId.current !== targetPatientId) return;
+      if (selected === item.id) {
+        encounterId.current = null;
+        parentEncounterId.current = null;
+        audioAttachmentId.current = null;
+        dirty.current = false;
+        setSelected(null);
+        setSelectedStatus(null);
+        setAiSource(false);
+        setAiReviewed(false);
+        setAiTranscript("");
+        setNote(blank(patient), false);
+        setSaveState(
+          "Evolução cancelada · preservada no histórico de auditoria"
+        );
+      }
+      setPendingCancel(null);
+      setMessage(
+        "Evolução cancelada. O conteúdo original e os registros de auditoria foram preservados."
+      );
+      await loadHistory();
+    } catch (error) {
+      if (activePatientId.current === targetPatientId) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setMessage(
+          `Não foi possível cancelar a evolução. Nenhum conteúdo foi apagado. Verifique sua autorização ou tente novamente. (${detail})`
+        );
+      }
+    } finally {
+      setCanceling(false);
+    }
+  }
   function change(field: keyof Note, value: string) {
     setNote({ ...formRef.current, [field]: value });
   }
@@ -530,7 +655,11 @@ export function ClinicalRecord({
           {selected && audioByEncounter[selected] && (
             <div className="transcript-preview">
               <strong>Áudio privado da consulta</strong>
-              <audio controls preload="metadata" src={audioByEncounter[selected].url} />
+              <audio
+                controls
+                preload="metadata"
+                src={audioByEncounter[selected].url}
+              />
             </div>
           )}
           {aiTranscript && (
@@ -775,11 +904,29 @@ export function ClinicalRecord({
                     aria-label={`Áudio da evolução de ${stamp(item.created_at)}`}
                   />
                   {canUseAI && (
-                    <button className="outline" type="button" onClick={() => void deleteAudio(item.id)}>
+                    <button
+                      className="outline"
+                      type="button"
+                      onClick={() => void deleteAudio(item.id)}
+                    >
                       Excluir áudio privado
                     </button>
                   )}
                 </>
+              )}
+              {(role === "owner" || item.professional_id === currentUserId) && (
+                <button
+                  className="outline"
+                  type="button"
+                  disabled={canceling || saving}
+                  aria-label={`${item.status === "signed" ? "Cancelar" : "Remover"} evolução de ${stamp(item.created_at)}`}
+                  onClick={() => setPendingCancel(item)}
+                >
+                  <X size={14} />{" "}
+                  {item.status === "signed"
+                    ? "Cancelar evolução"
+                    : "Remover rascunho"}
+                </button>
               )}
             </div>
           ))}
@@ -790,6 +937,47 @@ export function ClinicalRecord({
           )}
         </aside>
       </div>
+      {pendingCancel && (
+        <div className="record-confirm-backdrop">
+          <section
+            className="record-confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="cancel-encounter-title"
+            aria-describedby="cancel-encounter-description"
+          >
+            <h2 id="cancel-encounter-title">
+              {pendingCancel.status === "signed"
+                ? "Cancelar evolução assinada?"
+                : "Remover rascunho do prontuário ativo?"}
+            </h2>
+            <p id="cancel-encounter-description">
+              {pendingCancel.status === "signed"
+                ? "A evolução sairá da lista ativa, mas o conteúdo assinado, a data da assinatura e os adendos permanecerão intactos no histórico de auditoria."
+                : "O rascunho sairá da lista ativa. O registro será marcado como cancelado para auditoria; nenhum dado será apagado."}
+            </p>
+            <div className="record-confirm-actions">
+              <button
+                className="outline"
+                type="button"
+                autoFocus
+                disabled={canceling}
+                onClick={() => setPendingCancel(null)}
+              >
+                Manter evolução
+              </button>
+              <button
+                className="primary"
+                type="button"
+                disabled={canceling || saving}
+                onClick={() => void cancelEncounter(pendingCancel)}
+              >
+                {canceling ? "Cancelando…" : "Confirmar cancelamento"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -987,8 +1175,8 @@ function AudioConsultation({
         </h2>
         <p>
           O áudio é enviado ao provedor de IA para transcrição e organização.
-          Depois, você decide se deseja manter uma cópia privada para ouvir junto
-          da evolução, importar sem armazenar ou descartar a gravação.
+          Depois, você decide se deseja manter uma cópia privada para ouvir
+          junto da evolução, importar sem armazenar ou descartar a gravação.
         </p>
       </div>
       <label className="audio-consent">
@@ -1042,8 +1230,8 @@ function AudioConsultation({
           <div className="ai-draft-preview">
             {Object.entries(pendingAudio.result.draft).map(([key, value]) => (
               <div key={key}>
-                <b>{
-                  {
+                <b>
+                  {{
                     queixa_principal: "Queixa principal",
                     historia: "História / anamnese",
                     habitos_e_rotina: "Hábitos e rotina",
@@ -1054,8 +1242,8 @@ function AudioConsultation({
                     medicamentos_mencionados: "Medicamentos mencionados",
                     alergias_mencionadas: "Alergias mencionadas",
                     revisao_medica: "Revisão médica",
-                  }[key] || key
-                }</b>
+                  }[key] || key}
+                </b>
                 <span>{value || "Não mencionado no áudio."}</span>
               </div>
             ))}

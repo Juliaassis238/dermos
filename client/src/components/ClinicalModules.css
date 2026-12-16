@@ -117,6 +117,53 @@
 .module-row time {
   color: #8c7e77;
 }
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.record-actions button,
+.record-row > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.danger-action {
+  color: #9d332b !important;
+  border-color: #e6c8c3 !important;
+}
+.record-edit-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+.record-edit-fields label,
+.record-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 110px;
+  color: #76665e;
+  font-size: 11px;
+}
+.record-edit-fields input,
+.record-row input {
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #e7deda;
+  border-radius: 7px;
+  color: #3f3531;
+}
+.record-status {
+  color: #427250;
+  font-weight: 600;
+}
+.record-row > span {
+  flex: 1;
+}
 .module-row.warning {
   background: #fff8ed;
   padding: 12px;

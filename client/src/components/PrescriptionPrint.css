@@ -1,5 +1,78 @@
 .prescription-print-root {
+  --accent: #ae604d;
+  --ink: #312b27;
+  --muted: #756b64;
   display: none;
+}
+
+.prescription-print-root.is-preview-open {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  overflow: auto;
+  padding: 14px 0 calc(24px + env(safe-area-inset-bottom));
+  background: #e8e2dc;
+  overscroll-behavior: contain;
+}
+
+.prescription-preview-toolbar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  width: min(210mm, calc(100% - 24px));
+  padding: 12px 14px;
+  border: 1px solid #d6ccc4;
+  border-radius: 10px;
+  background: #fffaf3;
+  box-shadow: 0 4px 16px #312b2718;
+  font:
+    12px Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.prescription-preview-toolbar > div strong,
+.prescription-preview-toolbar > div span {
+  display: block;
+}
+
+.prescription-preview-toolbar > div strong {
+  color: #312b27;
+  font-size: 14px;
+}
+
+.prescription-preview-toolbar > div span,
+.prescription-preview-help {
+  margin-top: 3px;
+  color: #756b64;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.prescription-preview-toolbar .outline,
+.prescription-preview-toolbar .primary {
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.prescription-preview-help {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.prescription-print-root.is-preview-open .prescription-copy {
+  width: min(210mm, calc(100% - 24px));
+  min-height: 297mm;
+  margin: 0;
+  box-shadow: 0 8px 28px #312b2720;
 }
 
 .prescription-copy {
@@ -302,9 +375,18 @@
 
   body > .prescription-print-root {
     display: block !important;
+    position: static !important;
+    inset: auto !important;
     width: 210mm !important;
+    min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .prescription-preview-toolbar {
+    display: none !important;
   }
 
   .prescription-copy {
@@ -327,5 +409,39 @@
   .prescription-copy:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .prescription-preview-toolbar {
+    grid-template-columns: 1fr 1fr;
+    top: env(safe-area-inset-top);
+  }
+
+  .prescription-preview-toolbar > div,
+  .prescription-preview-help {
+    grid-column: 1 / -1;
+  }
+
+  .prescription-preview-toolbar .outline,
+  .prescription-preview-toolbar .primary {
+    width: 100%;
+    justify-content: center;
+    padding: 10px 8px;
+    font-size: 11px;
+  }
+
+  .prescription-print-root.is-preview-open .prescription-copy {
+    padding: 9mm 7mm;
+  }
+
+  .prescription-print-identification {
+    grid-template-columns: 1fr;
+    gap: 3mm;
+    margin-top: 5mm;
+  }
+
+  .prescription-print-patient dl {
+    grid-template-columns: 1fr;
   }
 }

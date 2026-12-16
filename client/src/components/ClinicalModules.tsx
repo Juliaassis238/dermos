@@ -5,10 +5,13 @@ import {
   Camera,
   Check,
   CircleDollarSign,
+  Pencil,
   Package,
   Plus,
   RefreshCw,
   Stethoscope,
+  Trash2,
+  X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Patient } from "@/lib/patients";
@@ -116,6 +119,9 @@ export function ClinicalModules({
   const [entries, setEntries] = useState<any[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editingProcedureId, setEditingProcedureId] = useState<string | null>(
+    null
+  );
   const [region, setRegion] = useState("Testa");
   const [proc, setProc] = useState({
     procedure_type: "Toxina botulínica",
@@ -154,6 +160,7 @@ export function ClinicalModules({
         .select(
           "id,patient_id,procedure_type,body_region,product_name,amount,amount_unit,lot,performed_at,planned_touchup_at,cost_amount,price_amount,before_photo_path,after_photo_path,notes,patients(full_name)"
         )
+        .is("deleted_at", null)
         .order("performed_at", { ascending: false })
         .limit(300),
       supabase
@@ -161,6 +168,7 @@ export function ClinicalModules({
         .select(
           "id,product_name,lot,expires_at,opened_at,units_remaining,unit_name,unit_cost"
         )
+        .is("deleted_at", null)
         .order("expires_at", { ascending: true })
         .limit(300),
       supabase
@@ -168,11 +176,13 @@ export function ClinicalModules({
         .select(
           "id,patient_id,procedure_id,due_at,day_offset,status,reply,possible_intercurrence,patients(full_name),aesthetic_procedures(procedure_type,body_region)"
         )
+        .is("deleted_at", null)
         .order("due_at", { ascending: true })
         .limit(500),
       supabase
         .from("dermatology_scores")
         .select("id,patient_id,scale,score,recorded_at,details")
+        .is("deleted_at", null)
         .order("recorded_at", { ascending: false })
         .limit(300),
       supabase
@@ -180,6 +190,7 @@ export function ClinicalModules({
         .select(
           "id,patient_id,procedure_id,description,amount,status,due_at,paid_at,payment_method,created_at"
         )
+        .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .limit(500),
     ]);
@@ -281,11 +292,8 @@ export function ClinicalModules({
     }
     setBusy(true);
     setMessage("");
-    const { data: user } = await supabase.auth.getUser();
-    const payload = {
+    const procedureValues = {
       ...proc,
-      patient_id: patient.id,
-      professional_id: user.user?.id,
       amount: proc.amount ? Number(proc.amount) : null,
       cost_amount: proc.cost_amount ? Number(proc.cost_amount) : 0,
       price_amount: proc.price_amount ? Number(proc.price_amount) : 0,
@@ -293,6 +301,36 @@ export function ClinicalModules({
       planned_touchup_at: proc.planned_touchup_at
         ? new Date(`${proc.planned_touchup_at}T12:00:00`).toISOString()
         : null,
+    };
+    if (editingProcedureId) {
+      const { error } = await supabase
+        .from("aesthetic_procedures")
+        .update(procedureValues)
+        .eq("id", editingProcedureId)
+        .eq("patient_id", patient.id);
+      if (error) {
+        setMessage(`Não foi possível atualizar: ${error.message}`);
+        setBusy(false);
+        return;
+      }
+      setEditingProcedureId(null);
+      await load();
+      setMessage(
+        "Procedimento atualizado; paciente, profissional e lançamentos vinculados foram preservados."
+      );
+      setBusy(false);
+      return;
+    }
+    const { data: user } = await supabase.auth.getUser();
+    if (!user.user) {
+      setMessage("Sessão expirada. Entre novamente.");
+      setBusy(false);
+      return;
+    }
+    const payload = {
+      ...procedureValues,
+      patient_id: patient.id,
+      professional_id: user.user.id,
     };
     const { data, error } = await supabase
       .from("aesthetic_procedures")
@@ -325,6 +363,108 @@ export function ClinicalModules({
         "Procedimento salvo. Acompanhamentos D+1, D+3, D+15 e D+120 foram agendados automaticamente."
       );
     setBusy(false);
+  }
+
+  function editProcedure(item: Procedure) {
+    const recordPatient = patients.find(p => p.id === item.patient_id);
+    if (recordPatient && patient.id !== item.patient_id)
+      setPatient(recordPatient);
+    setEditingProcedureId(item.id);
+    setRegion(item.body_region);
+    setProc({
+      procedure_type: item.procedure_type,
+      body_region: item.body_region,
+      product_name: item.product_name || "",
+      amount: item.amount == null ? "" : String(item.amount),
+      amount_unit: item.amount_unit || "unidades",
+      lot: item.lot || "",
+      performed_at: item.performed_at.slice(0, 10),
+      planned_touchup_at: item.planned_touchup_at?.slice(0, 10) || "",
+      cost_amount: item.cost_amount == null ? "" : String(item.cost_amount),
+      price_amount: item.price_amount == null ? "" : String(item.price_amount),
+      notes: item.notes || "",
+    });
+  }
+
+  async function hideProcedure(id: string) {
+    if (
+      !window.confirm(
+        "Ocultar este procedimento da lista? O registro clínico será preservado."
+      )
+    )
+      return;
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user)
+      return setMessage("Sessão expirada. Entre novamente.");
+    const { error } = await supabase
+      .from("aesthetic_procedures")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: auth.user.id,
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(`Não foi possível ocultar o procedimento: ${error.message}`);
+    else {
+      if (editingProcedureId === id) setEditingProcedureId(null);
+      setMessage("Procedimento removido da lista; o histórico foi preservado.");
+      await load();
+    }
+  }
+
+  async function saveScoreEdit(
+    id: string,
+    scale: string,
+    score: number,
+    recordedAt: string,
+    details: string
+  ) {
+    if (!scale.trim() || !recordedAt || !Number.isFinite(score)) {
+      setMessage("Informe escala, pontuação válida e data para salvar.");
+      return;
+    }
+    const { error } = await supabase
+      .from("dermatology_scores")
+      .update({
+        scale,
+        score,
+        recorded_at: new Date(`${recordedAt}T12:00:00`).toISOString(),
+        details: details || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(`Não foi possível atualizar a escala: ${error.message}`);
+    else {
+      setMessage("Escala dermatológica atualizada.");
+      await load();
+    }
+  }
+
+  async function hideScore(id: string) {
+    if (
+      !window.confirm(
+        "Ocultar esta escala do histórico? O registro será preservado."
+      )
+    )
+      return;
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user)
+      return setMessage("Sessão expirada. Entre novamente.");
+    const { error } = await supabase
+      .from("dermatology_scores")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: auth.user.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(`Não foi possível ocultar a escala: ${error.message}`);
+    else {
+      setMessage("Escala removida da lista; o histórico foi preservado.");
+      await load();
+    }
   }
 
   async function uploadPhoto(
@@ -434,27 +574,128 @@ export function ClinicalModules({
     await load();
     return true;
   }
-  async function saveFollowup(id: string, reply: string, status: string) {
+  async function saveFollowup(
+    id: string,
+    reply: string,
+    status: string,
+    changes?: { due_at: string; day_offset: number }
+  ) {
     const concerning =
       /dor|inchad|inchaç|edema|vermelh|febre|pus|sangr|falta de ar|visão/i.test(
         reply
       );
+    if (changes && (!changes.due_at || !Number.isFinite(changes.day_offset))) {
+      setMessage("Informe uma data e um dia válido para o acompanhamento.");
+      return;
+    }
     const { error } = await supabase
       .from("procedure_followups")
       .update({
         reply: reply || null,
         status,
-        responded_at: new Date().toISOString(),
+        ...(changes
+          ? {
+              due_at: new Date(`${changes.due_at}T12:00:00`).toISOString(),
+              day_offset: changes.day_offset,
+            }
+          : {}),
+        ...(status === "done"
+          ? { responded_at: new Date().toISOString() }
+          : {}),
         possible_intercurrence: concerning,
       })
       .eq("id", id);
     setMessage(
       error?.message ||
-        (concerning
-          ? "Resposta registrada e sinalizada para avaliação médica prioritária."
-          : "Resposta do acompanhamento registrada.")
+        (changes
+          ? "Acompanhamento atualizado."
+          : concerning
+            ? "Resposta registrada e sinalizada para avaliação médica prioritária."
+            : "Resposta do acompanhamento registrada.")
     );
     if (!error) await load();
+  }
+
+  async function cancelFollowup(id: string) {
+    if (
+      !window.confirm(
+        "Cancelar e remover este acompanhamento da lista? O registro será preservado."
+      )
+    )
+      return;
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user)
+      return setMessage("Sessão expirada. Entre novamente.");
+    const { error } = await supabase
+      .from("procedure_followups")
+      .update({
+        status: "cancelled",
+        deleted_at: new Date().toISOString(),
+        deleted_by: auth.user.id,
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(
+        `Não foi possível cancelar o acompanhamento: ${error.message}`
+      );
+    else {
+      setMessage("Acompanhamento cancelado e removido da lista.");
+      await load();
+    }
+  }
+
+  async function updateFinancial(
+    id: string,
+    values: { description: string; amount: number; due_at: string }
+  ) {
+    if (
+      !values.description.trim() ||
+      !values.due_at ||
+      !Number.isFinite(values.amount) ||
+      values.amount < 0
+    ) {
+      setMessage("Informe descrição, valor válido e vencimento para salvar.");
+      return;
+    }
+    const { error } = await supabase
+      .from("financial_entries")
+      .update({
+        ...values,
+        due_at: new Date(`${values.due_at}T12:00:00`).toISOString(),
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(`Não foi possível atualizar o lançamento: ${error.message}`);
+    else {
+      setMessage("Lançamento financeiro atualizado.");
+      await load();
+    }
+  }
+
+  async function cancelFinancial(id: string) {
+    if (
+      !window.confirm(
+        "Cancelar e remover este lançamento financeiro da lista? O registro será preservado."
+      )
+    )
+      return;
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user)
+      return setMessage("Sessão expirada. Entre novamente.");
+    const { error } = await supabase
+      .from("financial_entries")
+      .update({
+        status: "cancelled",
+        deleted_at: new Date().toISOString(),
+        deleted_by: auth.user.id,
+      })
+      .eq("id", id);
+    if (error)
+      setMessage(`Não foi possível cancelar o lançamento: ${error.message}`);
+    else {
+      setMessage("Lançamento financeiro cancelado e removido da lista.");
+      await load();
+    }
   }
 
   return (
@@ -617,7 +858,11 @@ export function ClinicalModules({
               onSubmit={saveProcedure}
             >
               <p className="eyebrow">REGISTRO ESTÉTICO</p>
-              <h2>Novo procedimento</h2>
+              <h2>
+                {editingProcedureId
+                  ? "Editar procedimento"
+                  : "Novo procedimento"}
+              </h2>
               <div className="form-grid">
                 <label>
                   Tipo
@@ -759,8 +1004,20 @@ export function ClinicalModules({
                 </label>
               </div>
               <button className="primary" disabled={busy}>
-                <Plus size={15} /> Salvar procedimento e lembretes
+                {editingProcedureId ? <Check size={15} /> : <Plus size={15} />}
+                {editingProcedureId
+                  ? "Salvar alterações"
+                  : "Salvar procedimento e lembretes"}
               </button>
+              {editingProcedureId && (
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => setEditingProcedureId(null)}
+                >
+                  <X size={15} /> Cancelar edição
+                </button>
+              )}
             </form>
             <section className="module-card">
               <h2>
@@ -785,6 +1042,8 @@ export function ClinicalModules({
                     key={p.id}
                     item={p}
                     onUpload={uploadPhoto}
+                    onEdit={editProcedure}
+                    onDelete={hideProcedure}
                   />
                 ))}
               {!procedures.some(
@@ -1055,13 +1314,12 @@ export function ClinicalModules({
             {scores
               .filter(s => !patient.id || s.patient_id === patient.id)
               .map(s => (
-                <div className="module-row" key={s.id}>
-                  <b>
-                    {s.scale}: {s.score}
-                  </b>
-                  <span>{s.details || "Sem observações"}</span>
-                  <time>{dateShort(s.recorded_at)}</time>
-                </div>
+                <ScoreRow
+                  key={s.id}
+                  item={s}
+                  onSave={saveScoreEdit}
+                  onDelete={hideScore}
+                />
               ))}
             {!scores.some(s => !patient.id || s.patient_id === patient.id) && (
               <p className="module-empty">
@@ -1081,15 +1339,20 @@ export function ClinicalModules({
           {followups
             .filter(
               f =>
-                f.status !== "done" &&
+                f.status !== "cancelled" &&
                 (!patient.id || f.patient_id === patient.id)
             )
             .map(f => (
-              <FollowupRow key={f.id} item={f} onSave={saveFollowup} />
+              <FollowupRow
+                key={f.id}
+                item={f}
+                onSave={saveFollowup}
+                onCancel={cancelFollowup}
+              />
             ))}
           {!followups.some(
             f =>
-              f.status !== "done" &&
+              f.status !== "cancelled" &&
               (!patient.id || f.patient_id === patient.id)
           ) && <p className="module-empty">Nenhum contato pendente.</p>}
         </section>
@@ -1137,6 +1400,8 @@ export function ClinicalModules({
                   entry={e}
                   refresh={load}
                   onMessage={setMessage}
+                  onSave={updateFinancial}
+                  onCancel={cancelFinancial}
                 />
               ))}
             {!entries.some(e => !patient.id || e.patient_id === patient.id) && (
@@ -1247,9 +1512,13 @@ function FaceMap({
 function ProcedureHistory({
   item,
   onUpload,
+  onEdit,
+  onDelete,
 }: {
   item: Procedure;
   onUpload: (id: string, file: File, kind: "before" | "after") => void;
+  onEdit: (item: Procedure) => void;
+  onDelete: (id: string) => void;
 }) {
   const [photos, setPhotos] = useState<{
     before: string | null;
@@ -1292,6 +1561,18 @@ function ProcedureHistory({
         Retoque: {dateShort(item.planned_touchup_at)} ·{" "}
         {money(Number(item.price_amount || 0))}
       </small>
+      <div className="record-actions">
+        <button type="button" className="outline" onClick={() => onEdit(item)}>
+          <Pencil size={14} /> Editar
+        </button>
+        <button
+          type="button"
+          className="outline danger-action"
+          onClick={() => onDelete(item.id)}
+        >
+          <Trash2 size={14} /> Remover da lista
+        </button>
+      </div>
       <div className="photo-comparison">
         <figure>
           <figcaption>Antes</figcaption>
@@ -1345,14 +1626,125 @@ function ProcedureHistory({
     </div>
   );
 }
+
+function ScoreRow({
+  item,
+  onSave,
+  onDelete,
+}: {
+  item: Score;
+  onSave: (
+    id: string,
+    scale: string,
+    score: number,
+    recordedAt: string,
+    details: string
+  ) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [scale, setScale] = useState(item.scale);
+  const [score, setScore] = useState(String(item.score));
+  const [recordedAt, setRecordedAt] = useState(item.recorded_at.slice(0, 10));
+  const [details, setDetails] = useState(item.details || "");
+  return (
+    <div className="module-row record-row">
+      {editing ? (
+        <>
+          <label>
+            Escala
+            <input
+              value={scale}
+              onChange={event => setScale(event.target.value)}
+            />
+          </label>
+          <label>
+            Pontuação
+            <input
+              type="number"
+              step="any"
+              value={score}
+              onChange={event => setScore(event.target.value)}
+            />
+          </label>
+          <label>
+            Data
+            <input
+              type="date"
+              value={recordedAt}
+              onChange={event => setRecordedAt(event.target.value)}
+            />
+          </label>
+          <label>
+            Observações
+            <input
+              value={details}
+              onChange={event => setDetails(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="outline"
+            onClick={() => {
+              onSave(item.id, scale, Number(score), recordedAt, details);
+              setEditing(false);
+            }}
+          >
+            <Check size={14} /> Salvar
+          </button>
+          <button
+            type="button"
+            className="outline"
+            onClick={() => setEditing(false)}
+          >
+            <X size={14} /> Cancelar
+          </button>
+        </>
+      ) : (
+        <>
+          <b>
+            {item.scale}: {item.score}
+          </b>
+          <span>{item.details || "Sem observações"}</span>
+          <time>{dateShort(item.recorded_at)}</time>
+          <button
+            type="button"
+            className="outline"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={14} /> Editar
+          </button>
+          <button
+            type="button"
+            className="outline danger-action"
+            onClick={() => onDelete(item.id)}
+          >
+            <Trash2 size={14} /> Remover
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function FollowupRow({
   item,
   onSave,
+  onCancel,
 }: {
   item: Followup;
-  onSave: (id: string, reply: string, status: string) => void;
+  onSave: (
+    id: string,
+    reply: string,
+    status: string,
+    changes?: { due_at: string; day_offset: number }
+  ) => void;
+  onCancel: (id: string) => void;
 }) {
   const [reply, setReply] = useState(item.reply || "");
+  const [editing, setEditing] = useState(false);
+  const [dueAt, setDueAt] = useState(item.due_at.slice(0, 10));
+  const [dayOffset, setDayOffset] = useState(String(item.day_offset));
   const late = new Date(item.due_at).getTime() < Date.now();
   return (
     <div
@@ -1369,6 +1761,9 @@ function FollowupRow({
           {dateShort(item.due_at)}
         </small>
       </div>
+      {item.status === "done" && (
+        <span className="record-status">Resposta registrada</span>
+      )}
       {item.possible_intercurrence && (
         <strong>
           <AlertTriangle size={15} /> Possível intercorrência: avaliação médica
@@ -1379,12 +1774,75 @@ function FollowupRow({
         onChange={e => setReply(e.target.value)}
         placeholder="Registrar resposta recebida; não envie dados automaticamente"
       />
-      <button
-        className="outline"
-        onClick={() => onSave(item.id, reply, "done")}
-      >
-        <Check size={14} /> Registrar resposta
-      </button>
+      {editing && (
+        <div className="record-edit-fields">
+          <label>
+            Data prevista
+            <input
+              type="date"
+              value={dueAt}
+              onChange={event => setDueAt(event.target.value)}
+            />
+          </label>
+          <label>
+            Dia após procedimento
+            <input
+              type="number"
+              min="0"
+              value={dayOffset}
+              onChange={event => setDayOffset(event.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      <div className="record-actions">
+        <button
+          type="button"
+          className="outline"
+          onClick={() => onSave(item.id, reply, "done")}
+        >
+          <Check size={14} /> Registrar resposta
+        </button>
+        {editing ? (
+          <>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                onSave(item.id, reply, item.status, {
+                  due_at: dueAt,
+                  day_offset: Number(dayOffset),
+                });
+                setEditing(false);
+              }}
+            >
+              <Check size={14} /> Salvar edição
+            </button>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => setEditing(false)}
+            >
+              <X size={14} /> Cancelar edição
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="outline"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={14} /> Editar
+          </button>
+        )}
+        <button
+          type="button"
+          className="outline danger-action"
+          onClick={() => onCancel(item.id)}
+        >
+          <Trash2 size={14} /> Cancelar acompanhamento
+        </button>
+      </div>
     </div>
   );
 }
@@ -1392,12 +1850,23 @@ function FinancialRow({
   entry,
   refresh,
   onMessage,
+  onSave,
+  onCancel,
 }: {
   entry: any;
   refresh: () => Promise<void>;
   onMessage: (s: string) => void;
+  onSave: (
+    id: string,
+    values: { description: string; amount: number; due_at: string }
+  ) => void;
+  onCancel: (id: string) => void;
 }) {
   const [method, setMethod] = useState(entry.payment_method || "");
+  const [editing, setEditing] = useState(false);
+  const [description, setDescription] = useState(entry.description || "");
+  const [amount, setAmount] = useState(String(entry.amount ?? ""));
+  const [dueAt, setDueAt] = useState(entry.due_at?.slice(0, 10) || "");
   async function paid() {
     const { error } = await supabase
       .from("financial_entries")
@@ -1420,6 +1889,35 @@ function FinancialRow({
           ? `Pago ${dateShort(entry.paid_at)}`
           : `Pendente · vence ${dateShort(entry.due_at)}`}
       </span>
+      {editing && (
+        <div className="record-edit-fields">
+          <label>
+            Descrição
+            <input
+              value={description}
+              onChange={event => setDescription(event.target.value)}
+            />
+          </label>
+          <label>
+            Valor
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={amount}
+              onChange={event => setAmount(event.target.value)}
+            />
+          </label>
+          <label>
+            Vencimento
+            <input
+              type="date"
+              value={dueAt}
+              onChange={event => setDueAt(event.target.value)}
+            />
+          </label>
+        </div>
+      )}
       {entry.status !== "paid" && (
         <>
           <select
@@ -1439,6 +1937,48 @@ function FinancialRow({
           </button>
         </>
       )}
+      <div className="record-actions">
+        {editing ? (
+          <>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                onSave(entry.id, {
+                  description,
+                  amount: Number(amount),
+                  due_at: dueAt,
+                });
+                setEditing(false);
+              }}
+            >
+              <Check size={14} /> Salvar edição
+            </button>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => setEditing(false)}
+            >
+              <X size={14} /> Cancelar edição
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="outline"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={14} /> Editar
+          </button>
+        )}
+        <button
+          type="button"
+          className="outline danger-action"
+          onClick={() => onCancel(entry.id)}
+        >
+          <Trash2 size={14} /> Cancelar lançamento
+        </button>
+      </div>
     </div>
   );
 }

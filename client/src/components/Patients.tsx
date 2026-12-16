@@ -26,6 +26,8 @@ type PatientForm = {
   lgpd_consent_signed_at: string;
 };
 
+type StoredFileField = "profile_photo_path" | "lgpd_consent_document_path";
+
 const emptyForm: PatientForm = {
   full_name: "",
   preferred_name: "",
@@ -111,6 +113,8 @@ export function Patients({
   const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [removingStoredFile, setRemovingStoredFile] =
+    useState<StoredFileField | null>(null);
   const [message, setMessage] = useState("");
   const [deleteMessage, setDeleteMessage] = useState("");
   const [query, setQuery] = useState("");
@@ -173,6 +177,82 @@ export function Patients({
 
     setDatabasePatients((data ?? []).map(patientView));
     setMessage("");
+  }
+
+  async function removeStoredFile(field: StoredFileField) {
+    if (isTestMode || isReception || !editing || removingStoredFile) return;
+
+    const oldPath = editing[field];
+    if (!oldPath) return;
+
+    const fileLabel =
+      field === "profile_photo_path"
+        ? "foto de perfil"
+        : "documento de consentimento LGPD";
+    const confirmed = window.confirm(
+      `Remover permanentemente o arquivo de ${fileLabel} de ${editing.full_name}? Esta ação apagará o arquivo e não pode ser desfeita.`
+    );
+    if (!confirmed) return;
+
+    setRemovingStoredFile(field);
+    setMessage("");
+
+    try {
+      const { error: storageError } = await supabase.storage
+        .from("clinical-files")
+        .remove([oldPath]);
+      if (storageError) {
+        setMessage(
+          `Não foi possível confirmar a remoção do arquivo de ${fileLabel}. O cadastro permaneceu inalterado. ${storageError.message}`
+        );
+        return;
+      }
+      if (field === "lgpd_consent_document_path") setConsentDocumentUrl("");
+
+      const { data, error } = await supabase
+        .from("patients")
+        .update(
+          field === "profile_photo_path"
+            ? { profile_photo_path: null }
+            : { lgpd_consent_document_path: null }
+        )
+        .eq("id", editing.id)
+        .eq(field, oldPath)
+        .select("*")
+        .maybeSingle();
+
+      if (error) {
+        setMessage(
+          `O arquivo de ${fileLabel} foi apagado do armazenamento, mas o cadastro ainda aponta para ele. Tente remover novamente para limpar a referência. ${error.message}`
+        );
+        return;
+      }
+      if (!data) {
+        setMessage(
+          `O arquivo antigo de ${fileLabel} foi apagado, mas o cadastro mudou durante a operação. Confira a foto ou o documento atual antes de continuar.`
+        );
+        return;
+      }
+
+      const updatedPatient = patientView(data);
+      setEditing(updatedPatient);
+      setDatabasePatients(current =>
+        current.map(patient =>
+          patient.id === updatedPatient.id ? updatedPatient : patient
+        )
+      );
+      if (selectedPatientId === updatedPatient.id) setPatient(updatedPatient);
+
+      setMessage(
+        `O arquivo de ${fileLabel} foi removido do cadastro e do armazenamento.`
+      );
+    } catch (error) {
+      setMessage(
+        `Não foi possível concluir a remoção do arquivo de ${fileLabel}. Confira o cadastro antes de tentar novamente. ${error instanceof Error ? error.message : "Ocorreu um erro inesperado."}`
+      );
+    } finally {
+      setRemovingStoredFile(null);
+    }
   }
 
   useEffect(() => {
@@ -953,6 +1033,23 @@ export function Patients({
                         </a>
                       )}
                   </label>
+                  {!isTestMode && editing?.lgpd_consent_document_path && (
+                    <div>
+                      <button
+                        type="button"
+                        className="outline"
+                        aria-label="Remover documento de consentimento LGPD armazenado"
+                        onClick={() =>
+                          void removeStoredFile("lgpd_consent_document_path")
+                        }
+                        disabled={saving || removingStoredFile !== null}
+                      >
+                        {removingStoredFile === "lgpd_consent_document_path"
+                          ? "Removendo documento..."
+                          : "Remover documento armazenado"}
+                      </button>
+                    </div>
+                  )}
                   <label>
                     Foto do paciente (arquivo privado)
                     <input
@@ -963,6 +1060,23 @@ export function Patients({
                       }
                     />
                   </label>
+                  {!isTestMode && editing?.profile_photo_path && (
+                    <div>
+                      <button
+                        type="button"
+                        className="outline"
+                        aria-label="Remover foto de perfil armazenada"
+                        onClick={() =>
+                          void removeStoredFile("profile_photo_path")
+                        }
+                        disabled={saving || removingStoredFile !== null}
+                      >
+                        {removingStoredFile === "profile_photo_path"
+                          ? "Removendo foto..."
+                          : "Remover foto armazenada"}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>

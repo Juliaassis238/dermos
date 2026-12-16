@@ -207,17 +207,48 @@ export function PrescriptionPrint({
   items,
   patientAddress,
   patientDocument,
+  previewOpen,
+  onClosePreview,
+  onPrint,
 }: {
   patient: Patient;
   prescriptionType: PrescriptionType;
   items: PrescriptionItem[];
   patientAddress: string;
   patientDocument: string;
+  previewOpen: boolean;
+  onClosePreview: () => void;
+  onPrint: () => void;
 }) {
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="prescription-print-root" aria-label="Prévia para impressão">
+    <div
+      className={`prescription-print-root${previewOpen ? " is-preview-open" : ""}`}
+      aria-label="Prévia para impressão"
+    >
+      {previewOpen && (
+        <div className="prescription-preview-toolbar">
+          <div>
+            <strong>Prévia da receita</strong>
+            <span>
+              Confira as duas vias antes de imprimir ou salvar em PDF.
+            </span>
+          </div>
+          <button type="button" className="outline" onClick={onClosePreview}>
+            Fechar
+          </button>
+          <button type="button" className="primary" onClick={onPrint}>
+            Imprimir / Salvar como PDF
+          </button>
+          <small className="prescription-preview-help">
+            No computador, escolha “Salvar como PDF” na janela de impressão. No
+            iPhone/iPad, use Compartilhar e “Salvar em Arquivos”; no Android,
+            abra o menu de impressão do navegador e escolha “Salvar como PDF”.
+            Os nomes das opções podem variar conforme o navegador.
+          </small>
+        </div>
+      )}
       {([0, 1] as const).map(copyIndex => (
         <PrescriptionCopy
           key={copyIndex}
